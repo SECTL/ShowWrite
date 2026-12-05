@@ -194,6 +194,11 @@ namespace ShowWrite
         public MainWindow(CameraService cameraService)
         {
             InitializeComponent();
+
+            // 摄像头画面是 1280×720 放大到 2K/4K 全屏显示。默认的高质量插值（双三次）
+            // 在弱 GPU 上每帧要吃掉数毫秒填充时间，而视频放大用双线性肉眼几乎无差别。
+            RenderOptions.SetBitmapInterpolationMode(VideoImage, BitmapInterpolationMode.LowQuality);
+
             this.WindowState = WindowState.FullScreen;
             this.KeyDown += MainWindow_KeyDown;
             Photos.CollectionChanged += Photos_CollectionChanged;
@@ -348,18 +353,29 @@ namespace ShowWrite
 
         private void OnZoomChanged(object? sender, ZoomChangedEventArgs e)
         {
-            // 计算 ZoomBorder 相对于 InkCanvasOverlay 的位置偏移
-            var zoomBorderPos = ZoomBorder.TranslatePoint(new Point(0, 0), InkCanvasOverlay);
-            var zoomBorderOffset = zoomBorderPos ?? new Point(0, 0);
-
-            InkCanvasOverlay.SetTransform(e.ZoomX, new Point(e.OffsetX, e.OffsetY), zoomBorderOffset);
-            InkCanvasOverlay.InvalidateVisual();
+            // SetTransform 内部已按“值是否真的变化”做合并失效（ScheduleInvalidate），
+            // 这里不再额外调用 InvalidateVisual：拖拽时每次 PointerMoved 都会触发
+            // ZoomChanged，多一次无条件失效等于让笔迹层每帧多做一次全窗重绘。
+            InkCanvasOverlay.SetTransform(e.ZoomX, new Point(e.OffsetX, e.OffsetY), GetZoomBorderOffset());
 
             if (_isKeystoneCorrectionMode)
             {
                 UpdateKeystonePointsDisplay();
                 UpdateKeystonePolygon();
             }
+        }
+
+        private Point? _cachedZoomBorderOffset;
+
+        /// <summary>
+        /// ZoomBorder 相对 InkCanvasOverlay 的位置偏移。
+        /// 两者都是 MainGrid 的静态子元素，拖拽/缩放期间这个偏移不会变，
+        /// 而 TranslatePoint 每次都要向上遍历视觉树——拖拽时每次 PointerMoved 都会走到这里，
+        /// 缓存后只在窗口尺寸变化时重算。
+        /// </summary>
+        private Point GetZoomBorderOffset()
+        {
+            return _cachedZoomBorderOffset ??= ZoomBorder.TranslatePoint(new Point(0, 0), InkCanvasOverlay) ?? new Point(0, 0);
         }
 
         /// <summary>
@@ -383,6 +399,8 @@ namespace ShowWrite
 
         private void Pinch_PointerPressed(object? sender, PointerPressedEventArgs e)
         {
+            UiDebugOverlay.NotifyInput();
+
             if (!IsPinchPointer(e)) return;
 
             // 画笔/橡皮模式下第一根手指会被 InkCanvas 捕获用于书写，第二根手指的事件
@@ -398,6 +416,7 @@ namespace ShowWrite
 
             if (_activeTouchPoints.Count >= 2)
             {
+                // 双指落下：接管缩放
                 if (!_isNativePinchZoomActive) BeginNativePinchZoom();
                 else UpdateNativePinchZoom();
                 e.Handled = true;
@@ -406,6 +425,9 @@ namespace ShowWrite
 
         private void Pinch_PointerMoved(object? sender, PointerEventArgs e)
         {
+            // 拖拽延迟统计：从这次指针移动到下一帧上屏的耗时，就是用户感受到的“跟不跟手”
+            UiDebugOverlay.NotifyInput();
+
             if (!_activeTouchPoints.ContainsKey(e.Pointer.Id)) return;
 
             _activeTouchPoints[e.Pointer.Id] = e.GetPosition(ZoomBorder);
@@ -562,7 +584,8 @@ namespace ShowWrite
                 _cursorCanvas.SetValue(Canvas.ZIndexProperty, 300);
             }
 
-            VideoAreaContainer.LayoutUpdated += (s, e) => UpdateCursorCanvasLayout();
+            // LayoutUpdated 每个布局周期都会触发；用 SizeChanged 代替，只在尺寸真的变化时重排光标层。
+            VideoAreaContainer.SizeChanged += (s, e) => UpdateCursorCanvasLayout();
             UpdateCursorCanvasLayout();
 
             _eraserCursor = new Border
@@ -600,13 +623,31 @@ namespace ShowWrite
             var containerPos = VideoAreaContainer.TranslatePoint(new Point(0, 0), parent);
             if (containerPos == null) return;
 
-            // 设置覆盖层大小和位置
-            _cursorCanvas.Width = containerBounds.Width;
-            _cursorCanvas.Height = containerBounds.Height;
-            // 使用 SetValue 设置附加属性，避免静态方法调用冲突
-            _cursorCanvas.SetValue(Canvas.LeftProperty, containerPos.Value.X);
-            _cursorCanvas.SetValue(Canvas.TopProperty, containerPos.Value.Y);
+            // 只在值真的变化时才赋值。
+            // 这个方法挂在 VideoAreaContainer.LayoutUpdated 上，而 LayoutUpdated 每个布局周期都会触发；
+            // 无条件写 Width/Height/Canvas.Left/Top 会让 _cursorCanvas 再次失效并排进下一个布局周期，
+            // 等于每帧都多跑一次完整布局（拖拽时 CPU 直接被打满）。
+            if (Math.Abs(_cursorCanvas.Width - containerBounds.Width) > 0.5)
+                _cursorCanvas.Width = containerBounds.Width;
+            if (Math.Abs(_cursorCanvas.Height - containerBounds.Height) > 0.5)
+                _cursorCanvas.Height = containerBounds.Height;
+
+            double left = containerPos.Value.X;
+            double top = containerPos.Value.Y;
+            if (Math.Abs(_cursorCanvasLeft - left) > 0.5)
+            {
+                _cursorCanvasLeft = left;
+                _cursorCanvas.SetValue(Canvas.LeftProperty, left);
+            }
+            if (Math.Abs(_cursorCanvasTop - top) > 0.5)
+            {
+                _cursorCanvasTop = top;
+                _cursorCanvas.SetValue(Canvas.TopProperty, top);
+            }
         }
+
+        private double _cursorCanvasLeft = double.NaN;
+        private double _cursorCanvasTop = double.NaN;
 
         private void UpdateEraserCursor(Point position, float size, bool visible)
         {
@@ -638,10 +679,9 @@ namespace ShowWrite
             base.OnSizeChanged(e);
             UpdateCursorCanvasLayout();
 
-            // 窗口大小变化时更新 InkCanvas 的坐标偏移
-            var zoomBorderPos = ZoomBorder.TranslatePoint(new Point(0, 0), InkCanvasOverlay);
-            var zoomBorderOffset = zoomBorderPos ?? new Point(0, 0);
-            InkCanvasOverlay.SetTransform(ZoomBorder.ZoomX, new Point(ZoomBorder.OffsetX, ZoomBorder.OffsetY), zoomBorderOffset);
+            // 窗口尺寸变化时 ZoomBorder 的相对偏移可能改变，缓存需要失效
+            _cachedZoomBorderOffset = null;
+            InkCanvasOverlay.SetTransform(ZoomBorder.ZoomX, new Point(ZoomBorder.OffsetX, ZoomBorder.OffsetY), GetZoomBorderOffset());
 
             if (_isPhotoAnnotationMode)
             {
@@ -1312,6 +1352,12 @@ namespace ShowWrite
             }
 
             InitializeGlobalHotKey();
+
+            // UI 调试浮层（FPS/帧间隔/UI 排队/相机帧率）：--uidebug 启动即显示，F12 随时开关
+            if (Program.UiDebugMode)
+            {
+                UiDebugOverlay.Attach(this);
+            }
         }
 
         private void InitializeGlobalHotKey()
@@ -1436,23 +1482,39 @@ namespace ShowWrite
 
         private void OnFrameReady()
         {
+            UiDebugOverlay.CountCameraFrame();
+
             // 摄像头保活：照片查看模式下不把摄像头帧挂到画面，避免覆盖正在显示的照片
             if (_isPhotoAnnotationMode) return;
 
             PresentCameraFrame(centerOnSizeChange: false);
 
-            foreach (var pluginWindow in _pluginWindows)
+            // 插件窗口的帧回调节流到约 15fps：插件各自有自己的渲染逻辑，
+            // 之前每帧（30fps）同步回调所有插件窗口，等于把插件开销直接叠加到
+            // UI 线程的每帧预算上，拖拽/书写时会明显掉帧。
+            if (_pluginWindows.Count > 0)
             {
-                try
+                var now = DateTime.UtcNow;
+                if ((now - _lastPluginFrameUtc).TotalMilliseconds >= PluginFrameIntervalMs)
                 {
-                    pluginWindow.OnCameraFrame(_cameraService.FrameBitmap);
-                }
-                catch (Exception ex)
-                {
-
+                    _lastPluginFrameUtc = now;
+                    foreach (var pluginWindow in _pluginWindows)
+                    {
+                        try
+                        {
+                            pluginWindow.OnCameraFrame(_cameraService.FrameBitmap);
+                        }
+                        catch
+                        {
+                            // 插件异常不能影响主画面刷新
+                        }
+                    }
                 }
             }
         }
+
+        private DateTime _lastPluginFrameUtc = DateTime.MinValue;
+        private const double PluginFrameIntervalMs = 66; // ≈15fps
 
         private void OnCameraStarted()
         {
@@ -3402,6 +3464,13 @@ namespace ShowWrite
         }
         private void MainWindow_KeyDown(object? sender, KeyEventArgs e)
         {
+            if (e.Key == Key.F12)
+            {
+                UiDebugOverlay.Toggle(this);
+                e.Handled = true;
+                return;
+            }
+
             string pressed = GetKeyString(e);
             var settings = Config.Load().RandomNote;
             if (pressed == settings.ShortcutKey)
@@ -3814,9 +3883,15 @@ namespace ShowWrite
         {
             if (border == null) return;
 
+            // 半透明背景用带 alpha 的画刷表达，而不是 Border.Opacity。
+            // Opacity < 1 会让 Skia 为每个按钮组开一层离屏图层（saveLayer），
+            // 4 个按钮组 × 每帧全屏合成，在 2K/弱 GPU 上是很实的一笔开销。
+            border.Opacity = 1.0;
+
             if (showBackground)
             {
                 border.Classes.Remove("no-background");
+                border.Background = CreateButtonGroupBrush();
 
                 var toggleButtons = border.GetLogicalDescendants().OfType<ToggleButton>();
                 foreach (var btn in toggleButtons)
@@ -3827,6 +3902,7 @@ namespace ShowWrite
             else
             {
                 border.Classes.Add("no-background");
+                border.Background = null;
 
                 var toggleButtons = border.GetLogicalDescendants().OfType<ToggleButton>();
                 foreach (var btn in toggleButtons)
@@ -3834,6 +3910,21 @@ namespace ShowWrite
                     btn.Classes.Add("no-background");
                 }
             }
+        }
+
+        private const double ButtonGroupBackgroundAlpha = 0.8;
+
+        /// <summary>取主题的 Surface 颜色，生成带 80% alpha 的画刷（等价于原来的 Opacity=0.8，但不产生离屏图层）。</summary>
+        private IBrush? CreateButtonGroupBrush()
+        {
+            if (this.TryFindResource("ThemeSurface", out var resource) && resource is ISolidColorBrush solid)
+            {
+                var color = solid.Color;
+                return new SolidColorBrush(Color.FromArgb(
+                    (byte)Math.Round(255 * ButtonGroupBackgroundAlpha), color.R, color.G, color.B));
+            }
+
+            return null;
         }
 
         private void UpdateButtonTextVisibility(Border? border, bool showText)

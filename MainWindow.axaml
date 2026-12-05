@@ -223,8 +223,10 @@
             <Grid x:Name="VideoAreaContainer"
                   HorizontalAlignment="Left"
                   VerticalAlignment="Top"
-                  Background="Transparent"
                   RenderTransformOrigin="0,0">
+                <!-- 不要给这个容器设 Background：Transparent 在软件渲染后端下会被当成
+                     “需要填充的图层”，每帧对整个视频区域做一次全尺寸 alpha 填充。
+                     命中测试由 ZoomBorder 自己的 Background 负责，这里不需要。 -->
                 <Image x:Name="VideoImage" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Top"/>
             
             <Canvas x:Name="KeystoneOverlayCanvas" IsVisible="False">
@@ -971,7 +973,6 @@
                 <Border x:Name="LeftButtonGroup"
                         Grid.Column="0"
                         Background="{DynamicResource ThemeSurface}" 
-                        Opacity="0.8"
                         CornerRadius="{DynamicResource ThemeButtonGroupCornerRadius}"
                         Padding="{DynamicResource ThemeButtonGroupPadding}"
                         VerticalAlignment="Center"
@@ -1074,7 +1075,6 @@
                 <Border x:Name="KeystoneButtonGroup"
                         Grid.Column="0"
                         Background="{DynamicResource ThemeSurface}" 
-                        Opacity="0.8"
                         CornerRadius="{DynamicResource ThemeButtonGroupCornerRadius}"
                         Padding="{DynamicResource ThemeButtonGroupPadding}"
                         VerticalAlignment="Center"
@@ -1153,7 +1153,6 @@
                 <Border x:Name="CenterButtonGroup"
                         Grid.Column="1" 
                         Background="{DynamicResource ThemeSurface}" 
-                        Opacity="0.8"
                         CornerRadius="{DynamicResource ThemeButtonGroupCornerRadius}"
                         Padding="{DynamicResource ThemeButtonGroupPadding}"
                         HorizontalAlignment="Center"
@@ -1309,7 +1308,6 @@
                 <Border x:Name="RightButtonGroup"
                         Grid.Column="2"
                         Background="{DynamicResource ThemeSurface}" 
-                        Opacity="0.8"
                         CornerRadius="{DynamicResource ThemeButtonGroupCornerRadius}"
                         Padding="{DynamicResource ThemeButtonGroupPadding}"
                         VerticalAlignment="Center"

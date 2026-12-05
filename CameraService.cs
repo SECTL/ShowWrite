@@ -490,6 +490,8 @@ namespace ShowWrite
                     || _frameWidth <= 0 || _frameHeight <= 0)
                     return;
 
+                UiDebugOverlay.BeginSegment("camera");
+
                 using var locked = _frameBitmap.Lock();
                 byte* src = (byte*)_bgraFront.DataPointer;
                 byte* dst = (byte*)locked.Address;
@@ -501,6 +503,8 @@ namespace ShowWrite
                 {
                     Buffer.MemoryCopy(src + y * srcStride, dst + y * dstStride, dstStride, rowBytes);
                 }
+
+                UiDebugOverlay.EndSegment();
             }
 
             // 锁外触发事件：插件回调等耗时不影响采集线程发布下一帧

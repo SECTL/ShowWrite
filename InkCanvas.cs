@@ -54,6 +54,7 @@ namespace ShowWrite
         private DateTime _lastEraseRebuildUtc = DateTime.MinValue;
         private double _displayZoom = double.NaN;   // _displayBitmap 内容渲染时使用的变换
         private Point _displayOffset = new Point(0, 0);
+        private bool _lastFrameHadInk;              // 上一帧是否真的画了内容（用于空笔迹时跳过整屏合成）
         private bool _forceContentRender = true;    // 强制下一帧重写 _displayBitmap（内容变化时）
         private DispatcherTimer? _cacheRebuildTimer;
         private const double CacheRebuildDelayMs = 120;      // 变换稳定后重建缓存的延迟
@@ -925,6 +926,19 @@ namespace ShowWrite
         {
             base.Render(context);
 
+            UiDebugOverlay.BeginSegment("ink");
+            try
+            {
+                RenderCore(context);
+            }
+            finally
+            {
+                UiDebugOverlay.EndSegment();
+            }
+        }
+
+        private void RenderCore(DrawingContext context)
+        {
             // 渲染前采样变换源的当前动画值，使笔迹与摄像头画面的缩放/平移动画逐帧同步
             var effectiveTransform = GetEffectiveRenderTransform();
             _renderZoom = effectiveTransform.zoom;
@@ -937,6 +951,26 @@ namespace ShowWrite
             var pixelHeight = Math.Max(1, (int)Math.Ceiling(displayHeight * renderScaling));
 
             if (displayWidth <= 0 || displayHeight <= 0) return;
+
+            // 没有笔迹内容时直接跳过整屏位图绘制。
+            // 之前即使一笔没画，也会把一张全窗（2K 下 14.7MB、4K 下 33MB）的透明位图
+            // 每帧交给合成器做一次全屏 alpha 混合，纯属浪费 GPU 填充预算。
+            // _lastFrameHadInk 用来保证“清空/撤销到空”时仍会重绘一帧把残留像素擦掉。
+            bool hasInkContent = _isWhiteboardMode
+                || _strokes.Count > 0
+                || _tempStrokes is { Count: > 0 }
+                || _isDrawing;
+
+            if (!hasInkContent && !_lastFrameHadInk)
+            {
+                // 没内容可画：连“强制重写”也一并清掉，否则每次切换工具/模式
+                // 都会白白重建一张全窗位图（2K 下 14.7MB）。
+                // 下次真正有内容时由 _displayZoom = NaN 强制走内容帧。
+                _forceContentRender = false;
+                _inkCacheDirty = true;
+                _displayZoom = double.NaN;
+                return;
+            }
 
             if (_displayBitmap == null || _displayBitmap.PixelSize.Width != pixelWidth || _displayBitmap.PixelSize.Height != pixelHeight)
             {
@@ -1098,6 +1132,8 @@ namespace ShowWrite
                         new Rect(x, y, Bounds.Width * k, Bounds.Height * k));
                 }
             }
+
+            _lastFrameHadInk = hasInkContent;
         }
 
         /// <summary>确保笔迹缓存位图已按当前显示尺寸分配。</summary>
