@@ -315,9 +315,20 @@ namespace ShowWrite
             ZoomBorder.ZoomChanged += OnZoomChanged;
             // 笔迹层与摄像头画面共用 VideoAreaContainer 的（动画）变换，保证缩放/拖拽时两层同步
             InkCanvasOverlay.SetTransformSource(VideoAreaContainer);
-            ZoomBorder.AddHandler(PointerPressedEvent, ZoomBorder_PointerPressed, RoutingStrategies.Tunnel, true);
-            ZoomBorder.AddHandler(PointerMovedEvent, ZoomBorder_PointerMoved, RoutingStrategies.Tunnel, true);
-            ZoomBorder.AddHandler(PointerReleasedEvent, ZoomBorder_PointerReleased, RoutingStrategies.Tunnel, true);
+
+            // 双指缩放的指针监听挂在窗口上（Tunnel + handledEventsToo），而不是只挂在 ZoomBorder 上：
+            // 第二根手指落在 ZoomBorder 之外、或事件先被下层控件处理时，仍然能被计数到。
+            AddHandler(PointerPressedEvent, Pinch_PointerPressed, RoutingStrategies.Tunnel, true);
+            AddHandler(PointerMovedEvent, Pinch_PointerMoved, RoutingStrategies.Tunnel, true);
+            AddHandler(PointerReleasedEvent, Pinch_PointerReleased, RoutingStrategies.Tunnel, true);
+            AddHandler(PointerCaptureLostEvent, Pinch_PointerCaptureLost, RoutingStrategies.Bubble, true);
+
+            // 窗口失焦/切换时系统不会再补发抬起事件，清掉残留触点，避免幽灵触点让捏合永久失效。
+            Deactivated += (_, _) =>
+            {
+                _activeTouchPoints.Clear();
+                EndNativePinchZoom();
+            };
 
             PenBtn.AddHandler(PointerPressedEvent, PenBtn_PointerPressed, RoutingStrategies.Tunnel);
             EraserBtn.AddHandler(PointerPressedEvent, EraserBtn_PointerPressed, RoutingStrategies.Tunnel);
@@ -351,42 +362,55 @@ namespace ShowWrite
             }
         }
 
-        private void ZoomBorder_PointerPressed(object? sender, PointerPressedEventArgs e)
+        /// <summary>
+        /// 双指缩放的手指判定。部分交互一体机会把手指上报成 Pen（而不是 Touch），
+        /// 只认 Touch 会导致“能画、能单指平移，但捏合永远没反应”。
+        /// </summary>
+        private static bool IsPinchPointer(PointerEventArgs e)
+            => e.Pointer.Type is PointerType.Touch or PointerType.Pen;
+
+        /// <summary>触点是否落在画面区域（ZoomBorder 及其子元素）内。</summary>
+        private bool IsInVideoSurface(object? source)
         {
-            if (e.Pointer.Type != PointerType.Touch)
+            if (source is not Visual visual) return false;
+            if (ReferenceEquals(visual, ZoomBorder)) return true;
+            foreach (var ancestor in visual.GetVisualAncestors())
             {
-                return;
+                if (ReferenceEquals(ancestor, ZoomBorder)) return true;
             }
+            return false;
+        }
+
+        private void Pinch_PointerPressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (!IsPinchPointer(e)) return;
+
+            // 画笔/橡皮模式下第一根手指会被 InkCanvas 捕获用于书写，第二根手指的事件
+            // 不经过 ZoomBorder，捏合无法成立；这里只在移动模式下接管双指缩放。
+            if (InkCanvasOverlay.IsPenMode || InkCanvasOverlay.IsEraserMode) return;
+
+            if (_activeTouchPoints.ContainsKey(e.Pointer.Id)) return;
+            if (!IsInVideoSurface(e.Source)) return;
 
             _activeTouchPoints[e.Pointer.Id] = e.GetPosition(ZoomBorder);
+            System.Diagnostics.Debug.WriteLine(
+                $"[Pinch] down id={e.Pointer.Id} type={e.Pointer.Type} count={_activeTouchPoints.Count}");
 
-            if (_activeTouchPoints.Count == 2)
+            if (_activeTouchPoints.Count >= 2)
             {
-                BeginNativePinchZoom();
-                e.Handled = true;
-            }
-            else if (_isNativePinchZoomActive)
-            {
-                UpdateNativePinchZoom();
+                if (!_isNativePinchZoomActive) BeginNativePinchZoom();
+                else UpdateNativePinchZoom();
                 e.Handled = true;
             }
         }
 
-        private void ZoomBorder_PointerMoved(object? sender, PointerEventArgs e)
+        private void Pinch_PointerMoved(object? sender, PointerEventArgs e)
         {
-            if (e.Pointer.Type != PointerType.Touch)
-            {
-                return;
-            }
-
-            if (!_activeTouchPoints.ContainsKey(e.Pointer.Id))
-            {
-                return;
-            }
+            if (!_activeTouchPoints.ContainsKey(e.Pointer.Id)) return;
 
             _activeTouchPoints[e.Pointer.Id] = e.GetPosition(ZoomBorder);
 
-            if (!_isNativePinchZoomActive && _activeTouchPoints.Count == 2)
+            if (!_isNativePinchZoomActive && _activeTouchPoints.Count >= 2)
             {
                 BeginNativePinchZoom();
             }
@@ -398,19 +422,11 @@ namespace ShowWrite
             }
         }
 
-        private void ZoomBorder_PointerReleased(object? sender, PointerReleasedEventArgs e)
+        private void Pinch_PointerReleased(object? sender, PointerReleasedEventArgs e)
         {
-            if (e.Pointer.Type != PointerType.Touch)
-            {
-                return;
-            }
+            if (!_activeTouchPoints.Remove(e.Pointer.Id)) return;
 
-            _activeTouchPoints.Remove(e.Pointer.Id);
-
-            if (!_isNativePinchZoomActive)
-            {
-                return;
-            }
+            if (!_isNativePinchZoomActive) return;
 
             if (_activeTouchPoints.Count >= 2)
             {
@@ -421,7 +437,18 @@ namespace ShowWrite
                 EndNativePinchZoom();
             }
 
-            e.Handled = true;
+            // 不吞掉抬起事件：PanAndZoom 可能已为第一根手指开始平移，
+            // 需要它收到自己的 PointerReleased 复位内部状态，否则下一次单指拖动会跳动。
+        }
+
+        /// <summary>
+        /// 触点被系统或其它控件夺走捕获时不会再收到 PointerReleased，
+        /// 不清理就会留下幽灵触点，之后所有捏合都会失效或乱跳。
+        /// </summary>
+        private void Pinch_PointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+        {
+            if (!_activeTouchPoints.Remove(e.Pointer.Id)) return;
+            if (_activeTouchPoints.Count < 2) EndNativePinchZoom();
         }
 
         private void BeginNativePinchZoom()
@@ -1611,7 +1638,7 @@ namespace ShowWrite
 
         private enum ToolMode { Move, Pen, Eraser }
 
-        private async Task ApplyToolMode(ToolMode mode)
+        private void ApplyToolMode(ToolMode mode)
         {
             PenSettingsPopup.IsOpen = false;
             if (_clearSlidePopup != null) _clearSlidePopup.IsOpen = false;
@@ -1626,8 +1653,7 @@ namespace ShowWrite
                     _whiteboardManager?.SetImageOverlayHitTest(true);
                     VideoAreaContainer.Cursor = Cursor.Default;
                     ZoomBorder.PanButton = ButtonName.Left;
-                    if (_toolSliderBackground != null)
-                        await UIAnimations.SlideToolBackground(_toolSliderBackground, 0);
+                    SetToolSliderPosition(0);
                     break;
                 case ToolMode.Pen:
                     PenBtn.IsChecked = true;
@@ -1636,8 +1662,7 @@ namespace ShowWrite
                     InkCanvasOverlay.SetPenMode();
                     _whiteboardManager?.SetImageOverlayHitTest(false);
                     ZoomBorder.PanButton = ButtonName.Right;
-                    if (_toolSliderBackground != null)
-                        await UIAnimations.SlideToolBackground(_toolSliderBackground, ThemeManager.CurrentColors.SliderIndicatorSize);
+                    SetToolSliderPosition(ThemeManager.CurrentColors.SliderIndicatorSize);
                     break;
                 case ToolMode.Eraser:
                     EraserBtn.IsChecked = true;
@@ -1646,20 +1671,37 @@ namespace ShowWrite
                     InkCanvasOverlay.SetEraserMode();
                     _whiteboardManager?.SetImageOverlayHitTest(false);
                     ZoomBorder.PanButton = ButtonName.Right;
-                    if (_toolSliderBackground != null)
-                        await UIAnimations.SlideToolBackground(_toolSliderBackground, ThemeManager.CurrentColors.SliderIndicatorSize * 2);
+                    SetToolSliderPosition(ThemeManager.CurrentColors.SliderIndicatorSize * 2);
                     break;
             }
         }
 
-        private async void MoveBtn_Click(object? sender, RoutedEventArgs e)
+        /// <summary>
+        /// 直接把选中指示块移到目标位置（不做滑动动画）。
+        /// 切换工具时动画只是视觉装饰，反而让“按下→看到选中状态”之间多出 200ms，
+        /// 在触摸屏上会被感知成“点了没反应”。
+        /// </summary>
+        private void SetToolSliderPosition(double x)
         {
-            await ApplyToolMode(ToolMode.Move);
+            if (_toolSliderBackground == null) return;
+
+            if (_toolSliderBackground.RenderTransform is not TranslateTransform transform)
+            {
+                transform = new TranslateTransform { X = x };
+                _toolSliderBackground.RenderTransform = transform;
+            }
+
+            transform.X = x;
+        }
+
+        private void MoveBtn_Click(object? sender, RoutedEventArgs e)
+        {
+            ApplyToolMode(ToolMode.Move);
         }
 
         private bool _penWasCheckedBeforeClick = false;
 
-        private async void PenBtn_Click(object? sender, RoutedEventArgs e)
+        private void PenBtn_Click(object? sender, RoutedEventArgs e)
         {
             if (_penWasCheckedBeforeClick)
             {
@@ -1668,13 +1710,13 @@ namespace ShowWrite
             }
             else
             {
-                await ApplyToolMode(ToolMode.Pen);
+                ApplyToolMode(ToolMode.Pen);
             }
         }
 
         private bool _eraserWasCheckedBeforeClick = false;
 
-        private async void EraserBtn_Click(object? sender, RoutedEventArgs e)
+        private void EraserBtn_Click(object? sender, RoutedEventArgs e)
         {
             if (_eraserWasCheckedBeforeClick)
             {
@@ -1683,7 +1725,7 @@ namespace ShowWrite
             }
             else
             {
-                await ApplyToolMode(ToolMode.Eraser);
+                ApplyToolMode(ToolMode.Eraser);
             }
         }
 

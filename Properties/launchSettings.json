@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "ShowWrite": {
+      "commandName": "Project",
+      "commandLineArgs": "--uidebug"
+    }
+  }
+}

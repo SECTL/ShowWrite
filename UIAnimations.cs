@@ -43,20 +43,6 @@ namespace ShowWrite
             transform.X = width;
         }
 
-        public static async Task SlideToolBackground(Border slider, double targetX)
-        {
-            if (slider == null) return;
-
-            var transform = slider.RenderTransform as TranslateTransform;
-            if (transform == null)
-            {
-                transform = new TranslateTransform { X = 0 };
-                slider.RenderTransform = transform;
-            }
-
-            await AnimateTranslateX(slider, transform, transform.X, targetX, TimeSpan.FromMilliseconds(200), new CubicEaseOut());
-        }
-
         /// <summary>
         /// 使用 Avalonia 动画时钟对平移变换做插值。
         /// 不要用 Dispatcher 循环逐帧收值：Render 优先级的连续投递会饿死 Layout 优先级，

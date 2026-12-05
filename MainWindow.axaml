@@ -119,11 +119,15 @@
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="CornerRadius" Value="{DynamicResource ThemeButtonCornerRadius}"/>
         </Style>
+        <!-- 移动/画笔/橡皮：按钮自身不画任何背景。
+             选中与否完全由下面那块蓝色滑块（ToolSliderBackground）表达。
+             注意：触摸屏上点击后指针会“停留”在该按钮上，:pointerover / :pressed
+             会一直挂着一层浅蓝底色，看起来就像“再点一下多了块背景”，所以一并去掉。 -->
         <Style Selector="ToggleButton.tool-btn-transparent:pointerover">
-            <Setter Property="Background" Value="{DynamicResource ThemeHoverBackground}"/>
+            <Setter Property="Background" Value="Transparent"/>
         </Style>
         <Style Selector="ToggleButton.tool-btn-transparent:pressed">
-            <Setter Property="Background" Value="{DynamicResource ThemePressedBackground}"/>
+            <Setter Property="Background" Value="Transparent"/>
         </Style>
         <Style Selector="ToggleButton.tool-btn-transparent:checked">
             <Setter Property="Background" Value="Transparent"/>
