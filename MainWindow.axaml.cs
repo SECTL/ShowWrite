@@ -61,6 +61,17 @@ namespace ShowWrite
         private double _nativePinchInitialZoom = 1.0;
         private Point _nativePinchContentAnchor;
 
+        // —— 帧驱动单指平移 ——
+        // PointerMoved 只记录最新指针位置并请求一帧动画；真正的矩阵更新推迟到下一帧回调里
+        // 只做一次。这样一帧内无论涌入多少次指针事件，都只触发一次 PanAndZoom 的 SetMatrix，
+        // 消除“高频指针事件积压导致画面落后于手指”的拖拽延迟。
+        private bool _isFramePanActive;
+        private bool _framePanFramePending;
+        private int _framePanPointerId = -1;
+        private Point _framePanStartPointer;   // 按下时指针位置（ZoomBorder 坐标）
+        private Point _framePanStartOffset;    // 按下时画面偏移（OffsetX/OffsetY）
+        private Point _framePanLatestPointer;  // 最新指针位置（ZoomBorder 坐标）
+
         public ObservableCollection<PhotoItem> Photos { get; } = new();
         public ObservableCollection<TitleEntry> Titles { get; } = new();
 
@@ -331,6 +342,7 @@ namespace ShowWrite
             // 窗口失焦/切换时系统不会再补发抬起事件，清掉残留触点，避免幽灵触点让捏合永久失效。
             Deactivated += (_, _) =>
             {
+                EndFramePan();
                 _activeTouchPoints.Clear();
                 EndNativePinchZoom();
             };
@@ -401,6 +413,20 @@ namespace ShowWrite
         {
             UiDebugOverlay.NotifyInput();
 
+            // 鼠标左键拖拽同样走帧驱动平移（触屏/笔走下面的捏合字典路径）
+            if (e.Pointer.Type == PointerType.Mouse)
+            {
+                if (InkCanvasOverlay.IsPenMode || InkCanvasOverlay.IsEraserMode) return;
+                if (!IsInVideoSurface(e.Source)) return;
+                if (_isKeystoneCorrectionMode || _isDraggingKeystonePoint) return;
+                if (_activeTouchPoints.Count > 0) return; // 有手指参与时交给捏合逻辑
+                if (_isFramePanActive) return;
+                if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+
+                BeginFramePan(e.Pointer.Id, e.GetPosition(ZoomBorder));
+                return;
+            }
+
             if (!IsPinchPointer(e)) return;
 
             // 画笔/橡皮模式下第一根手指会被 InkCanvas 捕获用于书写，第二根手指的事件
@@ -421,6 +447,11 @@ namespace ShowWrite
                 else UpdateNativePinchZoom();
                 e.Handled = true;
             }
+            else if (!_isKeystoneCorrectionMode && !_isDraggingKeystonePoint)
+            {
+                // 单指落下：接管为帧驱动平移（梯形校正时控制点拖拽需要指针事件，不接管）
+                BeginFramePan(e.Pointer.Id);
+            }
         }
 
         private void Pinch_PointerMoved(object? sender, PointerEventArgs e)
@@ -428,9 +459,23 @@ namespace ShowWrite
             // 拖拽延迟统计：从这次指针移动到下一帧上屏的耗时，就是用户感受到的“跟不跟手”
             UiDebugOverlay.NotifyInput();
 
+            // 鼠标帧驱动平移：不进捏合字典，单独走这条路
+            if (e.Pointer.Type == PointerType.Mouse)
+            {
+                if (_isFramePanActive && e.Pointer.Id == _framePanPointerId &&
+                    e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+                {
+                    _framePanLatestPointer = e.GetPosition(ZoomBorder);
+                    RequestFramePanFrame();
+                    e.Handled = true;
+                }
+                return;
+            }
+
             if (!_activeTouchPoints.ContainsKey(e.Pointer.Id)) return;
 
-            _activeTouchPoints[e.Pointer.Id] = e.GetPosition(ZoomBorder);
+            var point = e.GetPosition(ZoomBorder);
+            _activeTouchPoints[e.Pointer.Id] = point;
 
             if (!_isNativePinchZoomActive && _activeTouchPoints.Count >= 2)
             {
@@ -441,12 +486,57 @@ namespace ShowWrite
             {
                 UpdateNativePinchZoom();
                 e.Handled = true;
+                return;
             }
+
+            if (_isFramePanActive && e.Pointer.Id == _framePanPointerId)
+            {
+                // 帧驱动平移：这里只记录最新位置并请求一帧；拦下事件，
+                // 避免 ZoomBorder 对每次 PointerMoved 都执行整套 Invalidate。
+                _framePanLatestPointer = point;
+                RequestFramePanFrame();
+                e.Handled = true;
+            }
+        }
+
+        private void Pinch_MouseMoved(object? sender, PointerEventArgs e)
+        {
+            UiDebugOverlay.NotifyInput();
+
+            if (!_isFramePanActive || e.Pointer.Id != _framePanPointerId) return;
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+
+            _framePanLatestPointer = e.GetPosition(ZoomBorder);
+            RequestFramePanFrame();
+            e.Handled = true;
         }
 
         private void Pinch_PointerReleased(object? sender, PointerReleasedEventArgs e)
         {
+            // 鼠标：帧驱动平移在此结束
+            if (e.Pointer.Type == PointerType.Mouse)
+            {
+                if (_isFramePanActive && e.Pointer.Id == _framePanPointerId)
+                {
+                    EndFramePan();
+                }
+                return;
+            }
+
             if (!_activeTouchPoints.Remove(e.Pointer.Id)) return;
+
+            if (_isFramePanActive && e.Pointer.Id == _framePanPointerId)
+            {
+                // 释放的是平移指针：还有一根手指则换它继续平移，否则结束
+                if (_activeTouchPoints.Count == 1)
+                {
+                    BeginFramePan(GetSingleTouchId());
+                }
+                else
+                {
+                    EndFramePan();
+                }
+            }
 
             if (!_isNativePinchZoomActive) return;
 
@@ -457,10 +547,16 @@ namespace ShowWrite
             else
             {
                 EndNativePinchZoom();
+
+                if (_activeTouchPoints.Count == 1)
+                {
+                    // 双指缩放结束，剩下的一根手指继续接管为帧驱动平移
+                    BeginFramePan(GetSingleTouchId());
+                }
             }
 
-            // 不吞掉抬起事件：PanAndZoom 可能已为第一根手指开始平移，
-            // 需要它收到自己的 PointerReleased 复位内部状态，否则下一次单指拖动会跳动。
+            // 不吞掉抬起事件：需要 ZoomBorder 收到自己的 PointerReleased 复位内部状态，
+            // 否则下一次单指拖动会跳动。
         }
 
         /// <summary>
@@ -469,12 +565,45 @@ namespace ShowWrite
         /// </summary>
         private void Pinch_PointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
         {
+            if (e.Pointer.Type == PointerType.Mouse)
+            {
+                if (_isFramePanActive && e.Pointer.Id == _framePanPointerId)
+                {
+                    EndFramePan();
+                }
+                return;
+            }
+
             if (!_activeTouchPoints.Remove(e.Pointer.Id)) return;
-            if (_activeTouchPoints.Count < 2) EndNativePinchZoom();
+
+            if (_isFramePanActive && e.Pointer.Id == _framePanPointerId)
+            {
+                if (_activeTouchPoints.Count == 1)
+                {
+                    BeginFramePan(GetSingleTouchId());
+                }
+                else
+                {
+                    EndFramePan();
+                }
+            }
+
+            if (_activeTouchPoints.Count >= 2) return;
+
+            var wasPinch = _isNativePinchZoomActive;
+            EndNativePinchZoom();
+
+            if (wasPinch && _activeTouchPoints.Count == 1)
+            {
+                BeginFramePan(GetSingleTouchId());
+            }
         }
 
         private void BeginNativePinchZoom()
         {
+            // 捏合期间挂起帧驱动平移，由捏合逻辑接管
+            EndFramePan();
+
             if (!TryGetPinchPoints(out var firstPoint, out var secondPoint))
             {
                 EndNativePinchZoom();
@@ -535,6 +664,72 @@ namespace ShowWrite
         {
             _isNativePinchZoomActive = false;
             _nativePinchInitialDistance = 0;
+        }
+
+        /// <summary>
+        /// 以指定指针为基准开始帧驱动平移。可作为“换基准”被反复调用：
+        /// 捏合结束剩一根手指时，用当前偏移重新取基准继续平移。
+        /// 鼠标路径直接传 pointerPos（不进捏合字典）。
+        /// </summary>
+        private void BeginFramePan(int pointerId, Point? pointerPos = null)
+        {
+            Point? point = pointerPos;
+            if (point is null && _activeTouchPoints.TryGetValue(pointerId, out var touchPoint))
+            {
+                point = touchPoint;
+            }
+
+            if (point is null)
+            {
+                EndFramePan();
+                return;
+            }
+
+            _isFramePanActive = true;
+            _framePanPointerId = pointerId;
+            _framePanStartPointer = point.Value;
+            _framePanLatestPointer = point.Value;
+            _framePanStartOffset = new Point(ZoomBorder.OffsetX, ZoomBorder.OffsetY);
+        }
+
+        private void EndFramePan()
+        {
+            _isFramePanActive = false;
+            _framePanPointerId = -1;
+            _framePanFramePending = false;
+        }
+
+        private void RequestFramePanFrame()
+        {
+            if (_framePanFramePending) return;
+            if (TopLevel.GetTopLevel(this) is not { } topLevel) return;
+
+            _framePanFramePending = true;
+            topLevel.RequestAnimationFrame(_ => ApplyFramePanMatrix());
+        }
+
+        /// <summary>
+        /// 每帧一次：用“起始偏移 + 指针位移”绝对定位计算新矩阵并交给 SetMatrix。
+        /// 绝对差值而非累加，天然无累积误差；SetMatrix 内部的 Constrain()
+        /// 与原 ContinuePanTo 走同一套边界钳制，画面不会被拖出边界。
+        /// </summary>
+        private void ApplyFramePanMatrix()
+        {
+            _framePanFramePending = false;
+            if (!_isFramePanActive) return;
+
+            var offsetX = _framePanStartOffset.X + (_framePanLatestPointer.X - _framePanStartPointer.X);
+            var offsetY = _framePanStartOffset.Y + (_framePanLatestPointer.Y - _framePanStartPointer.Y);
+            ZoomBorder.SetMatrix(MatrixHelper.ScaleAndTranslate(ZoomBorder.ZoomX, ZoomBorder.ZoomY, offsetX, offsetY), true);
+        }
+
+        private int GetSingleTouchId()
+        {
+            foreach (var id in _activeTouchPoints.Keys)
+            {
+                return id;
+            }
+            return -1;
         }
 
         private bool TryGetPinchPoints(out Point firstPoint, out Point secondPoint)

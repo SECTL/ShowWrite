@@ -134,12 +134,23 @@ namespace ShowWrite
             }
         }
 
-        /// <summary>指针按下/移动时调用，用于统计“输入→上屏”延迟。</summary>
+        /// <summary>
+        /// 指针按下/移动时调用，用于统计“输入→上屏”延迟。
+        /// 记录本批最早的时间戳，并请求一次帧回调：回调触发时（下一帧渲染前），
+        /// “现在 - 最早输入时间”就是用户感受到的拖拽延迟，逐事件真值，无采样量化。
+        /// </summary>
         public static void NotifyInput()
         {
             var instance = s_instance;
             if (instance == null || !instance._root.IsVisible) return;
-            instance._pendingInputTicks = Stopwatch.GetTimestamp();
+
+            long now = Stopwatch.GetTimestamp();
+            if (instance._pendingInputTicks == 0)
+            {
+                instance._pendingInputTicks = now;
+            }
+            instance._lastInputTicks = now;
+            instance.EnsureFrameObserver();
         }
 
         // ---- 分段耗时统计：定位每帧时间到底花在哪里 ----
@@ -218,6 +229,7 @@ namespace ShowWrite
             _windowStartMs = _clock.Elapsed.TotalMilliseconds;
             _lastFrameTicks = -1;
             _pendingInputTicks = 0;
+            _lastInputTicks = 0;
             _running = true;
             _maxMs = 16.7;
             _timer.Start();
@@ -236,14 +248,14 @@ namespace ShowWrite
         }
 
         /// <summary>
-        /// 帧回调。只在采样窗口内注册一次，回调结束后不再自我续期。
-        ///
-        /// 之前这里每帧都调用 RequestAnimationFrame(OnFrame)，等于强迫合成器
-        /// 永远以最高速率出帧；在 2K + 软件渲染下会把 UI 线程彻底占满，
-        /// 表现为“启动后直接卡死、摄像头连不上”。现在只被动观察，不驱动渲染。
+        /// 帧回调。两个来源：输入驱动的连续观察（拖拽期间每帧都测），以及
+        /// 定时器每 250ms 的被动采样（空闲时避免自我驱动的渲染循环）。
+        /// 拖拽期间画面本来就在持续失效重绘，这里的连续请求只是“随帧观察”，
+        /// 不会额外增加渲染负担。
         /// </summary>
         private void OnFrame(TimeSpan timestamp)
         {
+            _frameObserverPending = false;
             if (!_running) return;
 
             long now = _clock.ElapsedTicks;
@@ -251,7 +263,8 @@ namespace ShowWrite
             if (_lastFrameTicks >= 0)
             {
                 double ms = (now - _lastFrameTicks) * 1000.0 / Stopwatch.Frequency;
-                if (ms is > 0 and < 3000)
+                // 丢弃 120ms 以上的间隔：空闲时两次被动采样之间隔 ~250ms，那不是真实帧间隔
+                if (ms is > 0 and < 120)
                 {
                     _frameMs.Enqueue(ms);
                     while (_frameMs.Count > 180) _frameMs.Dequeue();
@@ -260,36 +273,47 @@ namespace ShowWrite
             _lastFrameTicks = now;
             _framesInWindow++;
 
-            // 输入→上屏：指针事件发生后，到这一帧真正提交的间隔
+            // 输入→上屏：本批最早一次指针事件，到这一帧（渲染前回调）的间隔。
+            // 注意两边必须用同一时间基准：NotifyInput 存的是 Stopwatch.GetTimestamp()
+            // （机器绝对计数），这里也要用 GetTimestamp，不能用 _clock.ElapsedTicks（秒表相对刻度）。
             long pending = _pendingInputTicks;
             if (pending != 0)
             {
                 _pendingInputTicks = 0;
-                double latency = (now - pending) * 1000.0 / Stopwatch.Frequency;
+                double latency = (Stopwatch.GetTimestamp() - pending) * 1000.0 / Stopwatch.Frequency;
                 if (latency is >= 0 and < 3000)
                 {
                     _latencyMs.Enqueue(latency);
                     while (_latencyMs.Count > 180) _latencyMs.Dequeue();
                 }
             }
+
+            // 最近 800ms 内有过输入：继续观察每一帧（真实拖拽帧率）
+            if ((Stopwatch.GetTimestamp() - _lastInputTicks) * 1000.0 / Stopwatch.Frequency < 800)
+            {
+                EnsureFrameObserver();
+            }
+        }
+
+        private bool _frameObserverPending;
+        private long _lastInputTicks;
+
+        /// <summary>同一时刻最多一个待处理帧回调，避免重复排队。</summary>
+        private void EnsureFrameObserver()
+        {
+            if (!_running || _frameObserverPending) return;
+            _frameObserverPending = true;
+            _topLevel.RequestAnimationFrame(OnFrame);
         }
 
         /// <summary>
-        /// 只在需要时申请一帧来采样，且同一时刻最多只有一个待处理请求，
-        /// 避免自己把自己变成“永不停歇的渲染循环”。
+        /// 空闲时的被动采样：每 250ms 申请一帧来维持帧间隔基线，
+        /// 不会形成自我驱动的无限渲染循环。
         /// </summary>
         private void RequestSample()
         {
-            if (!_running || _samplePending) return;
-            _samplePending = true;
-            _topLevel.RequestAnimationFrame(ts =>
-            {
-                _samplePending = false;
-                OnFrame(ts);
-            });
+            EnsureFrameObserver();
         }
-
-        private bool _samplePending;
 
         private void Update()
         {
@@ -342,7 +366,7 @@ namespace ShowWrite
                 $"后端 {_backend}  相机 {_cameraFps,3:F0}fps";
 
             _text.Text =
-                $"UI FPS {_fps,5:F1}  帧 {_avgMs,5:F1}ms  p95 {_p95Ms,5:F1}ms  峰值 {_maxMs,5:F1}ms\n" +
+                $"UI FPS {_fps,5:F1}(拖拽中)  帧 {_avgMs,5:F1}ms  p95 {_p95Ms,5:F1}ms  峰值 {_maxMs,5:F1}ms\n" +
                 $"输入→上屏 {_inputLatencyMs,5:F1}ms (p95 {_inputLatencyP95,5:F1})  UI排队 {_uiLagMs,4:F1}ms\n" +
                 $"相机拷贝 {cameraAvg,5:F2}ms×{_cameraCopyCount}   笔迹层 {inkAvg,5:F2}ms×{_inkRenderCount}\n" +
                 $"后端 {_backend}  相机 {_cameraFps,3:F0}fps";

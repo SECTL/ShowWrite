@@ -123,39 +123,12 @@ namespace ShowWrite
             {
                 RenderingMode = new[]
                 {
-                    Win32RenderingMode.AngleEgl,   // GPU：D3D11 via ANGLE（首选）
-                    Win32RenderingMode.Vulkan,     // GPU：原生 Vulkan
-                    Win32RenderingMode.Wgl,        // GPU：原生 OpenGL
+                    Win32RenderingMode.Wgl,        // GPU：原生 OpenGL（Avalonia 12 唯一有原生库支撑的 GPU 路径）
                     Win32RenderingMode.Software,   // 兜底：保证极端环境仍能启动
                 },
 
-                // ANGLE(D3D11) 会枚举机器上的多个显示适配器。本机装有
-                // "Todesk Virtual Display Adapter" 这类虚拟显示驱动，若被选中会导致
-                // D3D11 设备创建失败并退化到软件渲染。这里强制优先选真实硬件 GPU
-                // （Intel 核显），显式跳过虚拟适配器与软件光栅化器（WARP/Basic Render）。
-                GraphicsAdapterSelectionCallback = adapters =>
-                {
-                    if (adapters == null || adapters.Count == 0)
-                        return 0;
-
-                    int fallback = -1;
-                    for (int i = 0; i < adapters.Count; i++)
-                    {
-                        var name = adapters[i]?.Description ?? string.Empty;
-
-                        if (name.Contains("Virtual") || name.Contains("Todesk") ||
-                            name.Contains("Basic Render") || name.Contains("WARP"))
-                            continue;
-
-                        if (name.Contains("Intel"))
-                            return i;
-
-                        if (fallback < 0)
-                            fallback = i;
-                    }
-
-                    return fallback >= 0 ? fallback : 0;
-                },
+                // [临时诊断] 摘掉显卡选择回调，验证 WGL 失败是否由它引起
+                // GraphicsAdapterSelectionCallback = adapters => { ... }
             };
 
             var builder = AppBuilder.Configure<App>()
