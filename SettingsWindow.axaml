@@ -1,8 +1,10 @@
-<Window xmlns="https://github.com/avaloniaui"
+<faWindowing:FAAppWindow xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ShowWrite"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
+        xmlns:faWindowing="using:FluentAvalonia.UI.Windowing"
         xmlns:system="clr-namespace:System;assembly=System.Runtime"
         mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="680"
         x:Class="ShowWrite.SettingsWindow"
@@ -12,11 +14,9 @@
         FontFamily="avares://ShowWrite/font/MiSans/#MiSans"
         Background="{DynamicResource ThemeBackground}"
         CanResize="True"
-        MinWidth="840" MinHeight="560"
-        ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaTitleBarHeightHint="48">
+        MinWidth="840" MinHeight="560">
 
-    <Window.Resources>
+    <faWindowing:FAAppWindow.Resources>
         <FontFamily x:Key="SettingsFontFamily">avares://ShowWrite/font/MiSans/#MiSans</FontFamily>
         <FontFamily x:Key="ContentControlThemeFontFamily">avares://ShowWrite/font/MiSans/#MiSans</FontFamily>
         <system:Double x:Key="FontSizeS">12.8</system:Double>
@@ -26,9 +26,9 @@
         <system:Double x:Key="FontSize2Xl">20</system:Double>
         <system:Double x:Key="FontSize3Xl">24</system:Double>
         <system:Double x:Key="PageContainerWidth">960</system:Double>
-    </Window.Resources>
+    </faWindowing:FAAppWindow.Resources>
 
-    <Window.Styles>
+    <faWindowing:FAAppWindow.Styles>
         <Style Selector="local|StickyScrollViewer">
             <Setter Property="ClipToBounds" Value="True"/>
             <Setter Property="Template">
@@ -75,34 +75,11 @@
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Width" Value="48"/>
             <Setter Property="Height" Value="40"/>
-            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}"/>
             <Setter Property="Cursor" Value="Hand"/>
         </Style>
         <Style Selector="Button.nav-back:pointerover">
-            <Setter Property="Background" Value="{DynamicResource ThemeHoverBackground}"/>
-        </Style>
-        <Style Selector="ListBoxItem.nav-item">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="12,10"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="Margin" Value="4,2"/>
-        </Style>
-        <Style Selector="ListBoxItem.nav-item TextBlock">
-            <Setter Property="IsVisible" Value="{Binding IsPaneOpen, ElementName=SettingsSplitView}"/>
-        </Style>
-        <Style Selector="ListBoxItem.nav-item:pointerover">
-            <Setter Property="Background" Value="{DynamicResource ThemeHoverBackground}"/>
-        </Style>
-        <Style Selector="ListBoxItem.nav-item:selected">
-            <Setter Property="Background" Value="{DynamicResource ThemeSurfaceVariant}"/>
-        </Style>
-        <Style Selector="ListBoxItem.nav-item:selected TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
-        </Style>
-        <Style Selector="ListBoxItem.nav-item:selected local|SvgIcon">
-            <Setter Property="IconBrush" Value="{DynamicResource ThemePrimary}"/>
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
         </Style>
         <Style Selector="AutoCompleteBox.settings-search">
             <Setter Property="Background" Value="{DynamicResource ThemeSurfaceVariant}"/>
@@ -219,17 +196,6 @@
         <Style Selector="Button.reset-btn:pointerover">
             <Setter Property="Background" Value="{DynamicResource ThemePressedBackground}"/>
         </Style>
-        <Style Selector="Button.link-btn">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Foreground" Value="{DynamicResource ThemePrimary}"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FontSize" Value="12"/>
-        </Style>
-        <Style Selector="Button.link-btn:pointerover">
-            <Setter Property="Foreground" Value="{DynamicResource ThemePrimaryHover}"/>
-        </Style>
         <Style Selector="Button.toggle-btn">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -242,16 +208,15 @@
         <Style Selector="Button.toggle-btn:pointerover">
             <Setter Property="Background" Value="{DynamicResource ThemeHoverBackground}"/>
         </Style>
-    </Window.Styles>
+    </faWindowing:FAAppWindow.Styles>
 
-    <!-- 自定义标题栏：使用 Avalonia 自身扩展客户区，保持设置窗口顶部布局 -->
+    <!-- 使用 FluentAvalonia 的自定义标题栏（FAAppWindow + TitleBar） -->
     <Grid RowDefinitions="48,*">
-        <!-- 自定义标题栏：内容结构对应 SecRandom 的 SettingsView 顶栏 -->
+        <!-- 自定义标题栏：内容结构照搬 SecRandom 的 SettingsView 顶栏 -->
         <Border Grid.Row="0"
-                Background="{DynamicResource ThemeSurface}"
-                BorderBrush="{DynamicResource ThemeSurfaceVariant}"
-                BorderThickness="0,0,0,1"
-                PointerPressed="TitleBar_PointerPressed">
+                Background="Transparent"
+                BorderThickness="0"
+                WindowDecorationProperties.ElementRole="TitleBar">
             <Grid ColumnDefinitions="*,Auto,*" Margin="8,0,0,0">
                 <StackPanel Grid.Column="0"
                             Orientation="Horizontal"
@@ -260,11 +225,12 @@
                     <Button x:Name="BackButton"
                             Classes="nav-back"
                             IsVisible="False"
-                            Click="BackButton_Click">
-                        <local:SvgIcon IconName="chevron-left"
-                                       IconBrush="{DynamicResource ThemeTextPrimary}"
-                                       Width="18"
-                                       Height="18"
+                            Click="BackButton_Click"
+                            WindowDecorationProperties.ElementRole="User">
+                        <fa:FAFontIcon Glyph="&#xE108;"
+                                       FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                       FontSize="16"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center"/>
                     </Button>
@@ -288,7 +254,8 @@
                                  PlaceholderText="搜索设置"
                                  FilterMode="Contains"
                                  SelectionChanged="SettingsSearchBox_SelectionChanged"
-                                 KeyUp="SettingsSearchBox_KeyUp">
+                                 KeyUp="SettingsSearchBox_KeyUp"
+                                 WindowDecorationProperties.ElementRole="User">
                     <AutoCompleteBox.InnerRightContent>
                         <local:SvgIcon IconName="search"
                                        IconBrush="{DynamicResource ThemeTextSecondary}"
@@ -309,75 +276,57 @@
             </Grid>
         </Border>
 
-        <SplitView Grid.Row="1"
-                   x:Name="SettingsSplitView"
-                   IsPaneOpen="True"
-                   OpenPaneLength="232"
-                   CompactPaneLength="56"
-                   DisplayMode="CompactInline"
-                   PaneBackground="{DynamicResource ThemeSurface}">
-            <SplitView.Pane>
-                <Grid RowDefinitions="Auto,*">
-                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="10,8,8,4">
-                        <TextBlock Text="设置"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource ThemeTextTertiary}"
-                                   VerticalAlignment="Center"
-                                   IsVisible="{Binding IsPaneOpen, ElementName=SettingsSplitView}"/>
-                        <Button x:Name="NavPaneToggleButton"
-                                Grid.Column="1"
-                                Classes="toggle-btn"
-                                Click="ToggleNavPane_Click">
-                            <local:SvgIcon IconName="more"
-                                           IconBrush="{DynamicResource ThemeTextPrimary}"
-                                           Width="18"
-                                           Height="18"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"/>
-                        </Button>
-                    </Grid>
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                        <ListBox x:Name="NavListBox"
-                                 Background="Transparent"
-                                 BorderThickness="0"
-                                 SelectionMode="Single"
-                                 SelectionChanged="NavListBox_SelectionChanged">
-                            <ListBoxItem Classes="nav-item" Tag="general">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <local:SvgIcon IconName="settings" Width="20" Height="20" IconBrush="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                                    <TextBlock Text="常规" FontSize="14" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </ListBoxItem>
-                            <ListBoxItem Classes="nav-item" Tag="appearance">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <local:SvgIcon IconName="adjustments" Width="20" Height="20" IconBrush="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                                    <TextBlock Text="外观" FontSize="14" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </ListBoxItem>
-                            <ListBoxItem Classes="nav-item" Tag="pen">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <local:SvgIcon IconName="pencil" Width="20" Height="20" IconBrush="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                                    <TextBlock Text="笔锋" FontSize="14" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </ListBoxItem>
-                            <ListBoxItem Classes="nav-item" Tag="ocr">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <local:SvgIcon IconName="scan" Width="20" Height="20" IconBrush="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                                    <TextBlock Text="OCR" FontSize="14" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </ListBoxItem>
-                            <ListBoxItem Classes="nav-item" Tag="about">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <local:SvgIcon IconName="info" Width="20" Height="20" IconBrush="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                                    <TextBlock Text="关于ShowWrite" FontSize="14" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </ListBoxItem>
-                        </ListBox>
-                    </ScrollViewer>
-                </Grid>
-            </SplitView.Pane>
-            <SplitView.Content>
+        <fa:FANavigationView Grid.Row="1"
+                             x:Name="NavigationView"
+                             PaneDisplayMode="Auto"
+                             IsSettingsVisible="False"
+                             IsPaneToggleButtonVisible="True"
+                             IsPaneOpen="True"
+                             OpenPaneLength="220"
+                             CompactPaneLength="56"
+                             AlwaysShowHeader="False"
+                             SelectionChanged="NavigationView_SelectionChanged">
+            <fa:FANavigationView.MenuItems>
+                <fa:FANavigationViewItem Content="常规" Tag="general">
+                    <fa:FANavigationViewItem.IconSource>
+                        <fa:FAFontIconSource Glyph="&#xEF26;"
+                                             FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                             FontSize="20"/>
+                    </fa:FANavigationViewItem.IconSource>
+                </fa:FANavigationViewItem>
+                <fa:FANavigationViewItem Content="外观" Tag="appearance">
+                    <fa:FANavigationViewItem.IconSource>
+                        <fa:FAFontIconSource Glyph="&#xE51D;"
+                                             FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                             FontSize="20"/>
+                    </fa:FANavigationViewItem.IconSource>
+                </fa:FANavigationViewItem>
+                <fa:FANavigationViewItem Content="笔锋" Tag="pen">
+                    <fa:FANavigationViewItem.IconSource>
+                        <fa:FAFontIconSource Glyph="&#xE7C8;"
+                                             FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                             FontSize="20"/>
+                    </fa:FANavigationViewItem.IconSource>
+                </fa:FANavigationViewItem>
+                <fa:FANavigationViewItem Content="OCR" Tag="ocr">
+                    <fa:FANavigationViewItem.IconSource>
+                        <fa:FAFontIconSource Glyph="&#xEECC;"
+                                             FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                             FontSize="20"/>
+                    </fa:FANavigationViewItem.IconSource>
+                </fa:FANavigationViewItem>
+            </fa:FANavigationView.MenuItems>
+            <fa:FANavigationView.FooterMenuItems>
+                <fa:FANavigationViewItem Content="关于ShowWrite" Tag="about">
+                    <fa:FANavigationViewItem.IconSource>
+                        <fa:FAFontIconSource Glyph="&#xE9E3;"
+                                             FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                             FontSize="20"/>
+                    </fa:FANavigationViewItem.IconSource>
+                </fa:FANavigationViewItem>
+            </fa:FANavigationView.FooterMenuItems>
 
+            <fa:FANavigationView.Content>
             <Border x:Name="SettingsContentHost"
                     Background="{DynamicResource ThemeBackground}"
                     Padding="28,20,28,20">
@@ -874,121 +823,175 @@
             <local:StickyScrollViewer.Content>
                 <StackPanel x:Name="AboutPage" Spacing="0">
 <StackPanel Margin="16,16,28,24" Spacing="4">
-                                    <Border Classes="setting-card">
-                                        <StackPanel Spacing="10">
-                                            <Grid ColumnDefinitions="Auto,*,Auto">
-                                                <Image Source="avares://ShowWrite/SWLogo.png" Width="40" Height="40" Stretch="Uniform"/>
-                                                <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
-                                                    <TextBlock Text="ShowWrite" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}"/>
-                                                    <TextBlock Text="一款简单易用的书写展示工具" Classes="setting-row-desc"/>
-                                                </StackPanel>
-                                                <TextBlock Grid.Column="2" Text="ShowWrite v2.4.0.0" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center"/>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="140,*">
-                                                <TextBlock Text="应用协议" Classes="setting-row-title"/>
-                                                <TextBlock Grid.Column="1" Text="GNU General Public License v3.0" Classes="setting-row-desc" VerticalAlignment="Center"/>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="140,*">
-                                                <TextBlock Text="常用链接" Classes="setting-row-title"/>
-                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="14">
-                                                    <Button Classes="link-btn" Click="OpenLink_Click" Tag="https://showwrite.sectl.cn/">
+                                    <fa:FASettingsExpander Header="ShowWrite"
+                                                           Description="一款简单易用的书写展示工具"
+                                                           IsExpanded="True">
+                                        <fa:FASettingsExpander.Footer>
+                                            <TextBlock Text="ShowWrite v2.4.0.0"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        </fa:FASettingsExpander.Footer>
+                                        <fa:FASettingsExpander.IconSource>
+                                            <fa:FAImageIconSource Source="avares://ShowWrite/SWLogo.png"/>
+                                        </fa:FASettingsExpander.IconSource>
+
+                                        <fa:FASettingsExpanderItem Content="应用协议"
+                                                                   Description="GNU General Public License v3.0">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock Text="Copyright (c) 2025-2026 SECTL"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="常用链接">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <WrapPanel>
+                                                    <WrapPanel.Styles>
+                                                        <Style Selector="HyperlinkButton">
+                                                            <Setter Property="Padding" Value="4"/>
+                                                            <Setter Property="Margin" Value="2"/>
+                                                        </Style>
+                                                    </WrapPanel.Styles>
+                                                    <HyperlinkButton Click="OpenLink_Click"
+                                                                     CommandParameter="https://showwrite.sectl.cn/">
                                                         <TextBlock Text="ShowWrite 官网"/>
-                                                    </Button>
-                                                    <Button Classes="link-btn" Click="OpenLink_Click" Tag="https://github.com/SECTL/ShowWrite">
+                                                    </HyperlinkButton>
+                                                    <HyperlinkButton Click="OpenLink_Click"
+                                                                     CommandParameter="https://github.com/SECTL/ShowWrite">
                                                         <TextBlock Text="GitHub"/>
-                                                    </Button>
-                                                    <Button Classes="link-btn" Click="OpenLink_Click" Tag="https://github.com/SECTL/ShowWrite/blob/main/LICENSE">
+                                                    </HyperlinkButton>
+                                                    <HyperlinkButton Click="OpenLink_Click"
+                                                                     CommandParameter="https://github.com/SECTL/ShowWrite/blob/main/LICENSE">
                                                         <TextBlock Text="GPL 协议"/>
-                                                    </Button>
-                                                </StackPanel>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="140,*">
-                                                <TextBlock Text="用户标识" Classes="setting-row-title"/>
-                                                <TextBlock x:Name="UuidText" Grid.Column="1" Text="正在获取..." FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" TextWrapping="Wrap" TextAlignment="Right"/>
-                                            </Grid>
-                                        </StackPanel>
-                                    </Border>
+                                                    </HyperlinkButton>
+                                                </WrapPanel>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
 
-                                    <Border Classes="setting-card">
-                                        <Grid ColumnDefinitions="Auto,*,Auto">
-                                            <Image Source="avares://ShowWrite/SECTLLogo.png" Width="40" Height="40" Stretch="Uniform"/>
-                                            <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
-                                                <TextBlock Text="SECTL 思拓创联" Classes="setting-row-title"/>
-                                                <TextBlock Text="本软件归属于思拓创联工作室" Classes="setting-row-desc"/>
-                                            </StackPanel>
-                                            <Button Grid.Column="2" Classes="link-btn" Click="OpenLink_Click" Tag="https://sectl.cn">
+                                        <fa:FASettingsExpanderItem Content="用户标识">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="UuidText"
+                                                           Text="正在获取..."
+                                                           FontSize="12"
+                                                           MaxWidth="360"
+                                                           TextWrapping="Wrap"
+                                                           TextAlignment="Right"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+                                    </fa:FASettingsExpander>
+
+                                    <fa:FASettingsExpander Header="SECTL 思拓创联"
+                                                           Description="本软件归属于思拓创联工作室"
+                                                           IsExpanded="True">
+                                        <fa:FASettingsExpander.IconSource>
+                                            <fa:FAImageIconSource Source="avares://ShowWrite/SECTLLogo.png"/>
+                                        </fa:FASettingsExpander.IconSource>
+                                        <fa:FASettingsExpander.Footer>
+                                            <HyperlinkButton Click="OpenLink_Click"
+                                                             CommandParameter="https://sectl.cn">
                                                 <TextBlock Text="组织主页"/>
-                                            </Button>
-                                        </Grid>
-                                    </Border>
+                                            </HyperlinkButton>
+                                        </fa:FASettingsExpander.Footer>
+                                    </fa:FASettingsExpander>
 
-                                    <Border Classes="setting-card">
-                                        <StackPanel Spacing="8">
-                                            <Grid ColumnDefinitions="Auto,*,Auto">
-                                                <local:SvgIcon Classes="setting-row-icon" IconName="settings"/>
-                                                <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
-                                                    <TextBlock Text="本机信息" Classes="setting-row-title"/>
-                                                    <TextBlock Text="当前运行设备的系统、架构与目录信息" Classes="setting-row-desc"/>
-                                                </StackPanel>
-                                                <Button Grid.Column="2" Classes="link-btn" Click="CopyMachineInfo_Click">
-                                                    <TextBlock Text="复制本机信息"/>
-                                                </Button>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="140,*">
-                                                <TextBlock Text="计算机名" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="12" VerticalAlignment="Top"/>
-                                                <TextBlock x:Name="MachineHostText" Grid.Column="1" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" TextAlignment="Right" TextWrapping="Wrap"/>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="140,*">
-                                                <TextBlock Text="操作系统" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="12" VerticalAlignment="Top"/>
-                                                <TextBlock x:Name="MachineSystemText" Grid.Column="1" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" TextAlignment="Right" TextWrapping="Wrap"/>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="140,*">
-                                                <TextBlock Text="系统架构" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="12" VerticalAlignment="Top"/>
-                                                <TextBlock x:Name="MachineArchitectureText" Grid.Column="1" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" TextAlignment="Right" TextWrapping="Wrap"/>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="140,*">
-                                                <TextBlock Text="逻辑处理器" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="12" VerticalAlignment="Top"/>
-                                                <TextBlock x:Name="MachineProcessorText" Grid.Column="1" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" TextAlignment="Right" TextWrapping="Wrap"/>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="140,*">
-                                                <TextBlock Text="程序版本" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="12" VerticalAlignment="Top"/>
-                                                <TextBlock x:Name="MachineVersionText" Grid.Column="1" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" TextAlignment="Right" TextWrapping="Wrap"/>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="140,*">
-                                                <TextBlock Text="程序目录" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="12" VerticalAlignment="Top"/>
-                                                <TextBlock x:Name="MachineAppDirText" Grid.Column="1" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" TextAlignment="Right" TextWrapping="Wrap"/>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="140,*">
-                                                <TextBlock Text="数据目录" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="12" VerticalAlignment="Top"/>
-                                                <TextBlock x:Name="MachineDataDirText" Grid.Column="1" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" TextAlignment="Right" TextWrapping="Wrap"/>
-                                            </Grid>
-                                            <TextBlock x:Name="AboutCopyHint" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}"/>
-                                        </StackPanel>
-                                    </Border>
+                                    <fa:FASettingsExpander Header="本机信息"
+                                                           Description="当前运行设备的系统、架构与目录信息"
+                                                           IsExpanded="False">
+                                        <fa:FASettingsExpander.Footer>
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <Button Content="复制本机信息"
+                                                        Theme="{StaticResource TransparentButton}"
+                                                        Click="CopyMachineInfo_Click"/>
+                                                <TextBlock x:Name="AboutCopyHint"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                           VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </fa:FASettingsExpander.Footer>
+                                        <fa:FASettingsExpander.IconSource>
+                                            <fa:FAFontIconSource Glyph="&#xE62E;"
+                                                                 FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                                                 FontSize="20"/>
+                                        </fa:FASettingsExpander.IconSource>
 
-                                    <Border Classes="setting-card">
-                                        <StackPanel Spacing="8">
-                                            <Grid ColumnDefinitions="Auto,*">
-                                                <local:SvgIcon Classes="setting-row-icon" IconName="info"/>
-                                                <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
-                                                    <TextBlock Text="鸣谢" Classes="setting-row-title"/>
-                                                    <TextBlock Text="感谢所有使用 ShowWrite 的用户与贡献者" Classes="setting-row-desc"/>
-                                                </StackPanel>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="140,*">
-                                                <TextBlock Text="贡献人员" Classes="setting-row-title"/>
-                                                <Button Grid.Column="1" Classes="link-btn" Click="OpenLink_Click" Tag="https://github.com/SECTL/ShowWrite/graphs/contributors" HorizontalAlignment="Right">
-                                                    <TextBlock Text="查看 GitHub 贡献者"/>
-                                                </Button>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="140,*">
-                                                <TextBlock Text="界面设计" Classes="setting-row-title"/>
-                                                <Button Grid.Column="1" Classes="link-btn" Click="OpenLink_Click" Tag="https://github.com/SECTL/SecRandom" HorizontalAlignment="Right">
-                                                    <TextBlock Text="参考 SecRandom"/>
-                                                </Button>
-                                            </Grid>
-                                        </StackPanel>
-                                    </Border>
+                                        <fa:FASettingsExpanderItem Content="计算机名">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineHostText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="操作系统">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineSystemText" FontSize="12" MaxWidth="360" TextWrapping="Wrap" TextAlignment="Right" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="系统架构">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineArchitectureText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="逻辑处理器">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineProcessorText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="程序版本">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineVersionText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="程序目录">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineAppDirText" FontSize="12" MaxWidth="360" TextWrapping="Wrap" TextAlignment="Right" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="数据目录">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineDataDirText" FontSize="12" MaxWidth="360" TextWrapping="Wrap" TextAlignment="Right" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+                                    </fa:FASettingsExpander>
+
+                                    <fa:FASettingsExpander Header="鸣谢"
+                                                           Description="感谢所有使用 ShowWrite 的用户与贡献者"
+                                                           IsExpanded="True">
+                                        <fa:FASettingsExpander.IconSource>
+                                            <fa:FAFontIconSource Glyph="&#xE970;"
+                                                                 FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                                                 FontSize="20"/>
+                                        </fa:FASettingsExpander.IconSource>
+
+                                        <fa:FASettingsExpanderItem Content="贡献人员"
+                                                                   Description="查看为 ShowWrite 提交代码的 GitHub 贡献者"
+                                                                   IsClickEnabled="True"
+                                                                   Click="OpenLink_Click"
+                                                                   CommandParameter="https://github.com/SECTL/ShowWrite/graphs/contributors">
+                                            <fa:FASettingsExpanderItem.ActionIconSource>
+                                                <fa:FAFontIconSource Glyph="&#xEC2D;"
+                                                                     FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                                                     FontSize="16"/>
+                                            </fa:FASettingsExpanderItem.ActionIconSource>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="界面设计"
+                                                                   Description="设置界面的布局与交互参考 SecRandom"
+                                                                   IsClickEnabled="True"
+                                                                   Click="OpenLink_Click"
+                                                                   CommandParameter="https://github.com/SECTL/SecRandom">
+                                            <fa:FASettingsExpanderItem.ActionIconSource>
+                                                <fa:FAFontIconSource Glyph="&#xEC2D;"
+                                                                     FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                                                     FontSize="16"/>
+                                            </fa:FASettingsExpanderItem.ActionIconSource>
+                                        </fa:FASettingsExpanderItem>
+                                    </fa:FASettingsExpander>
                                 </StackPanel>
                 </StackPanel>
             </local:StickyScrollViewer.Content>
@@ -997,7 +1000,7 @@
                     
                 </Grid>
             </Border>
-            </SplitView.Content>
-        </SplitView>
+            </fa:FANavigationView.Content>
+        </fa:FANavigationView>
     </Grid>
-</Window>
+</faWindowing:FAAppWindow>
