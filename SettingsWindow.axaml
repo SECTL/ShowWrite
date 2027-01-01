@@ -9,9 +9,7 @@
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource ThemeBackground}"
         CanResize="False"
-        MinWidth="600" MinHeight="400"
-        ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaTitleBarHeightHint="-1">
+        MinWidth="600" MinHeight="400">
 
     <Window.Styles>
         <!-- Hide navigation text when pane is collapsed -->
@@ -93,10 +91,10 @@
         </Style>
     </Window.Styles>
 
-    <Grid RowDefinitions="36,*">
-        <Border Grid.Row="0" Background="{DynamicResource ThemeBackground}" PointerPressed="TitleBar_PointerPressed"/>
-
-    <SplitView Grid.Row="1"
+    <!-- 使用系统原生标题栏：不再扩展客户区。WGL 下扩展客户区会让内容整体下移并裁掉底部，
+         原生标题栏已经提供拖动、最小化、最大化和关闭。 -->
+    <Grid>
+    <SplitView
                x:Name="SettingsSplitView"
                IsPaneOpen="True"
                OpenPaneLength="220"

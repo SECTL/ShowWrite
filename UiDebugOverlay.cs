@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -27,8 +28,8 @@ namespace ShowWrite
         private readonly TopLevel _topLevel;
         private readonly Border _root;
         private readonly TextBlock _text;
-        private readonly Queue<double> _frameMs = new(180);
-        private readonly Queue<double> _latencyMs = new(180);
+        private readonly Queue<(double AtMs, double Ms)> _frameMs = new(240);
+        private readonly Queue<(double AtMs, double Ms)> _latencyMs = new(240);
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private readonly DispatcherTimer _timer;
         private readonly string _backend;
@@ -110,7 +111,7 @@ namespace ShowWrite
 
             overlay._running = true;
             overlay._windowStartMs = overlay._clock.Elapsed.TotalMilliseconds;
-            window.RequestAnimationFrame(overlay.OnFrame);
+            // 不再在这里主动请求一帧：没有输入时调试浮层不应该驱动渲染循环。
             overlay._timer.Start();
         }
 
@@ -149,7 +150,6 @@ namespace ShowWrite
             {
                 instance._pendingInputTicks = now;
             }
-            instance._lastInputTicks = now;
             instance.EnsureFrameObserver();
         }
 
@@ -203,16 +203,37 @@ namespace ShowWrite
         }
 
         /// <summary>
-        /// 检测渲染后端。TryGetFeature&lt;IPlatformGraphics&gt; 返回 null 表示没有可用的 GPU 设备，
-        /// 此时 Avalonia 会退化到 CPU 光栅化——这是拖拽卡顿最可能的根因。
+        /// 检测渲染后端。
+        /// 注意：不能用 Application.TryGetFeature&lt;IPlatformGraphics&gt;()。Avalonia 12 的
+        /// Application.TryGetFeature 只支持 IPlatformSettings / IActivatableLifetime，
+        /// 其他类型一律返回 null，导致这里永远误报「软件渲染(CPU)」。
+        /// Win32GlManager 初始化成功后会把实际选中的 IPlatformGraphics 注册到 AvaloniaLocator。
         /// </summary>
         private static string DetectBackend(TopLevel topLevel)
         {
             try
             {
-                var feature = Application.Current?.TryGetFeature<IPlatformGraphics>();
-                if (feature == null) return "软件渲染(CPU)";
-                return feature.GetType().Name.Replace("PlatformGraphics", "").Replace("Platform", "");
+                // Avalonia 12.1 的引用程序集把 AvaloniaLocator.Current 隐藏了（运行时仍是 public），
+                // 因此这里用反射读取实际注册的 IPlatformGraphics，避免再次被编译期 API 限制误导。
+                var resolver = typeof(AvaloniaLocator)
+                    .GetProperty("Current", BindingFlags.Public | BindingFlags.Static)?
+                    .GetValue(null);
+                var graphics = resolver
+                    ?.GetType()
+                    .GetMethod("GetService", BindingFlags.Public | BindingFlags.Instance, null,
+                        new[] { typeof(Type) }, null)
+                    ?.Invoke(resolver, new object[] { typeof(IPlatformGraphics) }) as IPlatformGraphics;
+
+                if (graphics == null) return "软件渲染(CPU)";
+
+                return graphics.GetType().Name switch
+                {
+                    "D3D11AngleWin32PlatformGraphics" => "ANGLE(D3D11)",
+                    "D3D9AngleWin32PlatformGraphics" => "ANGLE(D3D9)",
+                    "WglPlatformOpenGlInterface" => "WGL(OpenGL)",
+                    "VulkanPlatformGraphics" => "Vulkan",
+                    _ => graphics.GetType().Name,
+                };
             }
             catch
             {
@@ -229,9 +250,8 @@ namespace ShowWrite
             _windowStartMs = _clock.Elapsed.TotalMilliseconds;
             _lastFrameTicks = -1;
             _pendingInputTicks = 0;
-            _lastInputTicks = 0;
             _running = true;
-            _maxMs = 16.7;
+            _maxMs = 0;
             _timer.Start();
         }
 
@@ -259,15 +279,16 @@ namespace ShowWrite
             if (!_running) return;
 
             long now = _clock.ElapsedTicks;
+            double nowMs = now * 1000.0 / Stopwatch.Frequency;
 
             if (_lastFrameTicks >= 0)
             {
                 double ms = (now - _lastFrameTicks) * 1000.0 / Stopwatch.Frequency;
-                // 丢弃 120ms 以上的间隔：空闲时两次被动采样之间隔 ~250ms，那不是真实帧间隔
+                // 丢弃 120ms 以上的间隔：空闲时两次采样之间隔很久，那不是真实帧间隔
                 if (ms is > 0 and < 120)
                 {
-                    _frameMs.Enqueue(ms);
-                    while (_frameMs.Count > 180) _frameMs.Dequeue();
+                    _frameMs.Enqueue((nowMs, ms));
+                    while (_frameMs.Count > 240) _frameMs.Dequeue();
                 }
             }
             _lastFrameTicks = now;
@@ -283,20 +304,16 @@ namespace ShowWrite
                 double latency = (Stopwatch.GetTimestamp() - pending) * 1000.0 / Stopwatch.Frequency;
                 if (latency is >= 0 and < 3000)
                 {
-                    _latencyMs.Enqueue(latency);
-                    while (_latencyMs.Count > 180) _latencyMs.Dequeue();
+                    _latencyMs.Enqueue((nowMs, latency));
+                    while (_latencyMs.Count > 240) _latencyMs.Dequeue();
                 }
             }
 
-            // 最近 800ms 内有过输入：继续观察每一帧（真实拖拽帧率）
-            if ((Stopwatch.GetTimestamp() - _lastInputTicks) * 1000.0 / Stopwatch.Frequency < 800)
-            {
-                EnsureFrameObserver();
-            }
+            // 不在这里自动续订下一帧：由新的输入事件（NotifyInput）再请求。
+            // 否则鼠标一旦动过，浮层会自我驱动渲染循环，测到的帧率失去参考意义。
         }
 
         private bool _frameObserverPending;
-        private long _lastInputTicks;
 
         /// <summary>同一时刻最多一个待处理帧回调，避免重复排队。</summary>
         private void EnsureFrameObserver()
@@ -306,36 +323,41 @@ namespace ShowWrite
             _topLevel.RequestAnimationFrame(OnFrame);
         }
 
-        /// <summary>
-        /// 空闲时的被动采样：每 250ms 申请一帧来维持帧间隔基线，
-        /// 不会形成自我驱动的无限渲染循环。
-        /// </summary>
-        private void RequestSample()
+        /// <summary>丢弃时间窗口外的旧样本，避免“启动时很快、之后越来越慢”的陈旧平均值误导。</summary>
+        private static void PurgeOldSamples(Queue<(double AtMs, double Ms)> queue, double nowMs, double windowMs)
         {
-            EnsureFrameObserver();
+            while (queue.Count > 0 && nowMs - queue.Peek().AtMs > windowMs)
+            {
+                queue.Dequeue();
+            }
         }
 
         private void Update()
         {
             if (!_running) return;
 
-            // 采样一帧用于测量帧间隔。同一时刻最多一个待处理请求，
-            // 因此这里不会形成自我驱动的无限渲染循环。
-            RequestSample();
-
             double nowMs = _clock.Elapsed.TotalMilliseconds;
             double elapsed = nowMs - _windowStartMs;
 
-            // 用帧间隔反算 FPS，而不是数窗口内的帧数：
-            // RequestAnimationFrame 在没有绘制需求时不会回调，数帧会得到 0；
-            // 而帧间隔只在真正出帧时记录，反算出来的帧率才反映实际出帧能力。
+            // 只统计最近 1.5 秒内的真实帧间隔：交互停止后旧样本自动过期，
+            // 不会像之前的 180 个样本累积队列那样长期显示过时的“平均帧率”。
+            PurgeOldSamples(_frameMs, nowMs, 1500);
+            PurgeOldSamples(_latencyMs, nowMs, 2000);
+
             if (_frameMs.Count > 0)
             {
-                var sorted = _frameMs.OrderBy(x => x).ToArray();
+                var sorted = _frameMs.Select(x => x.Ms).OrderBy(x => x).ToArray();
                 _avgMs = sorted.Average();
                 _p95Ms = sorted[Math.Min(sorted.Length - 1, (int)(sorted.Length * 0.95))];
                 _maxMs = sorted[sorted.Length - 1];
                 _fps = _avgMs > 0.01 ? 1000.0 / _avgMs : 0;
+            }
+            else
+            {
+                _fps = 0;
+                _avgMs = 0;
+                _p95Ms = 0;
+                _maxMs = 0;
             }
 
             if (elapsed >= 500)
@@ -347,9 +369,14 @@ namespace ShowWrite
 
             if (_latencyMs.Count > 0)
             {
-                var sorted = _latencyMs.OrderBy(x => x).ToArray();
+                var sorted = _latencyMs.Select(x => x.Ms).OrderBy(x => x).ToArray();
                 _inputLatencyMs = sorted.Average();
                 _inputLatencyP95 = sorted[Math.Min(sorted.Length - 1, (int)(sorted.Length * 0.95))];
+            }
+            else
+            {
+                _inputLatencyMs = 0;
+                _inputLatencyP95 = 0;
             }
 
             var postWatch = Stopwatch.StartNew();
@@ -365,8 +392,9 @@ namespace ShowWrite
                 $"相机拷贝 {cameraAvg,5:F2}ms×{_cameraCopyCount}  笔迹层 {inkAvg,5:F2}ms×{_inkRenderCount}  " +
                 $"后端 {_backend}  相机 {_cameraFps,3:F0}fps";
 
+            string state = _frameMs.Count > 0 ? "(交互中)" : "(空闲)";
             _text.Text =
-                $"UI FPS {_fps,5:F1}(拖拽中)  帧 {_avgMs,5:F1}ms  p95 {_p95Ms,5:F1}ms  峰值 {_maxMs,5:F1}ms\n" +
+                $"UI FPS {_fps,5:F1}{state}  帧 {_avgMs,5:F1}ms  p95 {_p95Ms,5:F1}ms  峰值 {_maxMs,5:F1}ms\n" +
                 $"输入→上屏 {_inputLatencyMs,5:F1}ms (p95 {_inputLatencyP95,5:F1})  UI排队 {_uiLagMs,4:F1}ms\n" +
                 $"相机拷贝 {cameraAvg,5:F2}ms×{_cameraCopyCount}   笔迹层 {inkAvg,5:F2}ms×{_inkRenderCount}\n" +
                 $"后端 {_backend}  相机 {_cameraFps,3:F0}fps";

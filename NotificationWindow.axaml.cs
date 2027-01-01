@@ -14,6 +14,8 @@ namespace ShowWrite
         public NotificationWindow()
         {
             InitializeComponent();
+            WindowTransitions.Disable(this);
+            WindowTransitions.HideUntilFirstFrame(this);
         }
 
         public void ShowNotification(string message, int durationMs = 3000)

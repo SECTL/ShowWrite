@@ -9,10 +9,7 @@
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         CanResize="False"
-        Background="#2D2D2D"
-        ExtendClientAreaToDecorationsHint="True"
-
-        ExtendClientAreaTitleBarHeightHint="-1">
+        Background="#2D2D2D">
 
     <Border CornerRadius="12" Padding="24">
         <StackPanel Spacing="16">

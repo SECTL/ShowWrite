@@ -114,21 +114,57 @@ namespace ShowWrite
 
         public static AppBuilder BuildAvaloniaApp()
         {
-            // 渲染后端优先级：先把所有 GPU 路径都试一遍，全失败才退回 CPU 软件渲染。
-            // Avalonia 默认只尝试 [AngleEgl, Software]，一旦 ANGLE(D3D11) 初始化失败就
-            // 没有任何其它 GPU 兜底，会静默退化到 CPU 光栅化 —— 1920×1080 下每帧要 CPU
-            // 重采样数百万像素，实测只有 ~3.8fps、拖拽严重滞后（画面落后指针 速度×帧间隔）。
-            // 补齐 Vulkan / WGL(OpenGL) 两条 GPU 路径，大幅提高拿到硬件加速的概率。
+            // 渲染后端优先级：用户要求优先 WGL(OpenGL)，失败再退到 ANGLE，最后软件渲染。
+            // Avalonia 12 的 ANGLE(EGL) 原生库是 av_libglesv2.dll（已随 Avalonia.Angle.Windows.Natives
+            // 复制到输出目录，EGL 与 GLES 入口都在这个 dll 里）。
+            // 注意：WGL 会忽略 CompositionMode 直接 SwapBuffers；只有 ANGLE 才使用下面的合成模式。
+            // 注意：不要加 Vulkan！没有真实 Vulkan 驱动的机器上会初始化到软件实现（lavapipe），
+            // "成功"但只有 ~10fps，比软件渲染还慢，且会抢先于 GPU 路径执行。
+            // 可用环境变量 SHOWWRITE_RENDER_BACKEND=angle|wgl|software 强制指定，便于排查。
+            var forcedBackend = Environment.GetEnvironmentVariable("SHOWWRITE_RENDER_BACKEND")?.Trim().ToLowerInvariant();
+            Win32RenderingMode[] renderingModes = forcedBackend switch
+            {
+                "wgl" => new[]
+                {
+                    Win32RenderingMode.Wgl,
+                    Win32RenderingMode.AngleEgl,
+                    Win32RenderingMode.Software,
+                },
+                "angle" => new[]
+                {
+                    Win32RenderingMode.AngleEgl,
+                    Win32RenderingMode.Wgl,
+                    Win32RenderingMode.Software,
+                },
+                "software" => new[] { Win32RenderingMode.Software },
+                _ => new[]
+                {
+                    // 用户确认 WGL 在目标机器上优先使用
+                    Win32RenderingMode.Wgl,
+                    // WGL 不可用时的 GPU 兜底
+                    Win32RenderingMode.AngleEgl,
+                    // 软件渲染：保证极端环境仍能启动
+                    Win32RenderingMode.Software,
+                },
+            };
+
             var options = new Win32PlatformOptions
             {
-                RenderingMode = new[]
-                {
-                    Win32RenderingMode.Wgl,        // GPU：原生 OpenGL（Avalonia 12 唯一有原生库支撑的 GPU 路径）
-                    Win32RenderingMode.Software,   // 兜底：保证极端环境仍能启动
-                },
+                RenderingMode = renderingModes,
 
-                // [临时诊断] 摘掉显卡选择回调，验证 WGL 失败是否由它引起
-                // GraphicsAdapterSelectionCallback = adapters => { ... }
+                // WGL 下每个顶层窗口都需要独立 OpenGL 上下文。Popup（更多菜单、画笔设置、
+                // 清屏滑块等）默认会创建独立窗口，在部分老驱动上会创建失败导致“二级窗口打不开”。
+                // 开启后 Popup 直接嵌入主窗口渲染，不再依赖额外的 OpenGL 顶层窗口。
+                OverlayPopups = true,
+
+                // CompositionMode 只在 ANGLE(D3D11) 下生效，WGL 会忽略它直接 SwapBuffers。
+                // DirectComposition：DWM 合成路径保证 vsync；RedirectionSurface 作为最后兜底。
+                // （WinUIComposition 也可用，但老驱动兼容性不如 DirectComposition。）
+                CompositionMode = new[]
+                {
+                    Win32CompositionMode.DirectComposition,
+                    Win32CompositionMode.RedirectionSurface,
+                },
             };
 
             var builder = AppBuilder.Configure<App>()

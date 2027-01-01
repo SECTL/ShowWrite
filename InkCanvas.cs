@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Rendering;
 using Avalonia.Threading;
 using SkiaSharp;
 using System;
@@ -11,8 +12,24 @@ using System.Collections.Generic;
 
 namespace ShowWrite
 {
-    public class InkCanvas : Control, IDisposable
+    public class InkCanvas : Control, IDisposable, ICustomHitTest
     {
+        /// <summary>
+        /// 自定义控件的默认可命中区域是“实际绘制出来的像素”。空画布时没有绘制任何像素，
+        /// 指针事件会直接穿透到下层 ZoomBorder，导致画笔/橡皮根本收不到按下事件。
+        /// 这里在画笔/橡皮模式下把整个控件区域声明为可命中；移动模式返回 false，
+        /// 让事件继续穿透给 ZoomBorder 做平移/缩放。
+        /// </summary>
+        bool ICustomHitTest.HitTest(Point point)
+        {
+            if (!IsHitTestVisible || (!IsPenMode && !IsEraserMode))
+                return false;
+
+            return point.X >= 0 && point.Y >= 0 &&
+                   point.X <= Bounds.Width && point.Y <= Bounds.Height;
+        }
+
+
         private int _videoWidth;
         private int _videoHeight;
 
@@ -39,6 +56,8 @@ namespace ShowWrite
         private List<InkStroke>? _tempStrokes;
         private SKPoint _lastEraserPoint;
         private bool _hasLastEraserPoint;
+        // 擦除是否真的改动了笔迹；没改动时不需要每 50ms 重建整屏笔迹缓存。
+        private bool _erasePreviewDirty;
 
         private WriteableBitmap? _displayBitmap;
 
@@ -63,6 +82,12 @@ namespace ShowWrite
 
         private bool _isDrawing;
         private bool _invalidateScheduled = false;
+
+        // 书写中的湿笔迹用 Avalonia 矢量命令直接画到当前帧上，不再修改整张全屏位图，
+        // 这样每次指针移动都不需要重新上传/重光栅化 1920×1080 的位图。
+        private readonly Dictionary<int, Pen> _wetPens = new();
+        private IBrush? _wetBrush;
+        private SKColor _wetBrushColor;
 
         private Image? _videoImage;
 
@@ -116,6 +141,9 @@ namespace ShowWrite
             ClipToBounds = false;
             // 高 DPI 适配（已使用布局取整）
             UseLayoutRounding = true;
+            // 平移/缩放动画期间显示位图会被 GPU 缩放采样；用双线性即可，
+            // 变换稳定后缓存会按当前缩放重建恢复清晰度，没必要每帧做高质量重采样。
+            RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.LowQuality);
 
             PointerPressed += OnPointerPressed;
             PointerMoved += OnPointerMoved;
@@ -178,7 +206,10 @@ namespace ShowWrite
                 // 过渡动画每帧都会更新 RenderTransform，借此触发笔迹层重绘
                 _transformSourceHandler = (s, e) =>
                 {
-                    if (e.Property == Visual.RenderTransformProperty)
+                    // 没有笔迹内容时变换帧不需要重绘笔迹层，避免空白状态下每帧都让
+                    // 全屏 InkCanvas 参与重绘；只有上一帧还有残留内容时才需要重绘一次清掉。
+                    if (e.Property == Visual.RenderTransformProperty &&
+                        (HasInkContentForRender || _lastFrameHadInk))
                     {
                         InvalidateVisual();
                     }
@@ -393,6 +424,10 @@ namespace ShowWrite
             _currentIsEraser = IsEraserMode;
             _currentSize = IsEraserMode ? EraserSize : PenSize;
             _currentColor = PenColor;
+            _wetPens.Clear();
+            _erasePreviewDirty = false;
+            // 新一次交互的第一帧总是重建，保证按下即反馈；后续拖动再按 50ms 节流。
+            _lastEraseRebuildUtc = DateTime.MinValue;
 
             float zoomFactor = (_isWhiteboardMode) ? 1.0f : (float)_currentZoom;
 
@@ -409,12 +444,22 @@ namespace ShowWrite
             else
             {
                 _currentRatio = 0.5f;
-                _currentScreenPoints = new List<SKPoint> { screenPoint };
                 float widthScale = BasePenWidthScale / GetRenderScaling();
-                _currentPointWidths = new List<float> { _currentSize * _currentRatio * widthScale };
-                _currentZoomFactors = new List<float> { zoomFactor };
-                _currentTimestamps = new List<long> { DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
+                float initialWidth = _currentSize * _currentRatio * widthScale;
+
+                // 落笔即产生一个点：预置两个重合点，单点点击松手时也能提交为一个圆点，
+                // 不再要求必须“移动”产生第二个点才有效。
+                _currentScreenPoints = new List<SKPoint> { screenPoint, screenPoint };
+                _currentPointWidths = new List<float> { initialWidth, initialWidth };
+                _currentZoomFactors = new List<float> { zoomFactor, zoomFactor };
+                long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                _currentTimestamps = new List<long> { nowMs, nowMs };
+                _currentVideoPoints.Add(videoPoint);
             }
+
+            // 按下即反馈：画笔先显示一个落笔点、橡皮先显示擦除结果，
+            // 不必等到第一次移动才看到变化。
+            InvalidateVisual();
         }
 
         private void OnPointerMoved(object? sender, PointerEventArgs e)
@@ -435,9 +480,20 @@ namespace ShowWrite
             if (!_isDrawing || _currentVideoPoints == null) return;
 
             var lastVideoPoint = _currentVideoPoints[^1];
-            _currentVideoPoints.Add(videoPoint);
-
             float zoomFactor = (_isWhiteboardMode) ? 1.0f : (float)_currentZoom;
+
+            // 过滤亚像素抖动：高频指针事件里大量位移不足 0.5 屏幕像素的移动
+            // 不产生可见变化，却会每条都触发整帧重绘、擦除遍历和湿笔迹重画。
+            // 比较的是“上一个已记录点”，所以缓慢移动仍会累计到位，不会丢失轨迹。
+            float minVideoDistance = 0.5f / Math.Max(0.001f, zoomFactor);
+            float moveDx = videoPoint.X - lastVideoPoint.X;
+            float moveDy = videoPoint.Y - lastVideoPoint.Y;
+            if (moveDx * moveDx + moveDy * moveDy < minVideoDistance * minVideoDistance)
+            {
+                return;
+            }
+
+            _currentVideoPoints.Add(videoPoint);
 
             if (_currentIsEraser)
             {
@@ -507,12 +563,7 @@ namespace ShowWrite
         {
             if (_isPalmEraserActive)
             {
-                if (_tempStrokes != null)
-                {
-                    _strokes.Clear();
-                    _strokes.AddRange(_tempStrokes);
-                    _inkCacheDirty = true;
-                }
+                CommitEraserPreview();
                 DeactivatePalmEraser();
             }
 
@@ -520,18 +571,15 @@ namespace ShowWrite
 
             if (!_isDrawing) return;
 
-            if (_currentVideoPoints != null && _currentVideoPoints.Count > 1)
+            if (_currentIsEraser)
             {
-                if (_currentIsEraser && _tempStrokes != null)
-                {
-                    _strokes.Clear();
-                    _strokes.AddRange(_tempStrokes);
-                    _inkCacheDirty = true;
-                }
-                else
-                {
-                    CommitCurrentStroke();
-                }
+                // 橡皮按下时就已经对临时笔迹执行过擦除，这里无论有没有移动都要提交，
+                // 否则“原地点击擦一下”会被当作没有移动而丢弃。
+                CommitEraserPreview();
+            }
+            else if (_currentVideoPoints != null && _currentVideoPoints.Count > 1)
+            {
+                CommitCurrentStroke();
             }
 
             ResetCurrentInteraction();
@@ -543,6 +591,18 @@ namespace ShowWrite
                 var pos = e.GetPosition(this);
                 EraserCursorUpdate(pos, EraserSize, true);
             }
+        }
+
+        /// <summary>把橡皮拖动/点击产生的临时笔迹提交为正式笔迹。</summary>
+        private void CommitEraserPreview()
+        {
+            if (_tempStrokes == null) return;
+
+            _strokes.Clear();
+            _strokes.AddRange(_tempStrokes);
+            _tempStrokes = null;
+            _inkCacheDirty = true;
+            _forceContentRender = true;
         }
 
         private void ApplyInkStyle(List<float> widths, float baseWidth)
@@ -589,15 +649,13 @@ namespace ShowWrite
 
         private void OnPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
         {
-            if (_isDrawing && _currentVideoPoints != null && _currentVideoPoints.Count > 1)
+            if (_isDrawing)
             {
-                if (_currentIsEraser && _tempStrokes != null)
+                if (_currentIsEraser)
                 {
-                    _strokes.Clear();
-                    _strokes.AddRange(_tempStrokes);
-                    _inkCacheDirty = true;
+                    CommitEraserPreview();
                 }
-                else
+                else if (_currentVideoPoints != null && _currentVideoPoints.Count > 1)
                 {
                     CommitCurrentStroke();
                 }
@@ -660,6 +718,7 @@ namespace ShowWrite
             _tempStrokes = null;
             _hasLastEraserPoint = false;
             _isDrawing = false;
+            _erasePreviewDirty = false;
         }
 
         private List<InkStroke> CloneStrokes(List<InkStroke> source)
@@ -696,6 +755,7 @@ namespace ShowWrite
             if (_tempStrokes == null) return;
 
             var newStrokes = new List<InkStroke>();
+            bool changed = false;
 
             foreach (var stroke in _tempStrokes)
             {
@@ -706,10 +766,23 @@ namespace ShowWrite
                 }
 
                 var segments = EraseStrokeWithRectangle(stroke, eraserRectVideo);
-                newStrokes.AddRange(segments);
+                if (segments.Count == 1 && ReferenceEquals(segments[0], stroke))
+                {
+                    // 没有交到这笔，保留原对象，避免无意义的分配
+                    newStrokes.Add(stroke);
+                }
+                else
+                {
+                    newStrokes.AddRange(segments);
+                    changed = true;
+                }
             }
 
-            _tempStrokes = newStrokes;
+            if (changed)
+            {
+                _tempStrokes = newStrokes;
+                _erasePreviewDirty = true;
+            }
         }
 
         private void ApplyEraserToSegment(SKPoint from, SKPoint to, SKRect eraserRectVideo)
@@ -756,6 +829,30 @@ namespace ShowWrite
 
             float GetWidth(int i) => hasWidths ? stroke.PointWidths![i] : stroke.Size;
 
+            // 先做一次包围盒快速排除：离橡皮很远的笔画不必逐段求交（整屏几十笔时很省）。
+            float minX = float.MaxValue, minY = float.MaxValue;
+            float maxX = float.MinValue, maxY = float.MinValue;
+            float maxWidth = 0f;
+            for (int i = 0; i < videoPoints.Count; i++)
+            {
+                var p = videoPoints[i];
+                if (p.X < minX) minX = p.X;
+                if (p.X > maxX) maxX = p.X;
+                if (p.Y < minY) minY = p.Y;
+                if (p.Y > maxY) maxY = p.Y;
+                float w = GetWidth(i);
+                if (w > maxWidth) maxWidth = w;
+            }
+
+            // 笔画半径约 width/2，向外扩一个最大宽度即可保证不漏擦。
+            if (maxX + maxWidth < rectVideo.Left || minX - maxWidth > rectVideo.Right ||
+                maxY + maxWidth < rectVideo.Top || minY - maxWidth > rectVideo.Bottom)
+            {
+                return new List<InkStroke> { stroke };
+            }
+
+            bool anyCut = false;
+
             // 按线段几何擦除：对每条相邻点组成的线段与橡皮矩形求交，在交点处精确切断。
             // 切口优先用未膨胀的橡皮框与笔画中心线求交，保证实际擦除范围严格等于橡皮框
             // 大小（屏幕固定，不随画布缩放变化）；仅当橡皮框未碰到中心线（只擦到笔画边缘）
@@ -783,6 +880,7 @@ namespace ShowWrite
                 }
                 else
                 {
+                    anyCut = true;
                     if (t0 > 0)
                     {
                         // 保留擦除入口之前的部分（在入口处切断）
@@ -812,6 +910,12 @@ namespace ShowWrite
             }
 
             FlushSegment(result, currentSegment, currentWidths, stroke);
+
+            // 没有任何线段与橡皮相交：直接返回原对象，调用方据此判断“未改动”。
+            if (!anyCut)
+            {
+                return new List<InkStroke> { stroke };
+            }
 
             return result;
         }
@@ -980,6 +1084,11 @@ namespace ShowWrite
                     new Vector(96 * renderScaling, 96 * renderScaling),
                     PixelFormat.Bgra8888,
                     AlphaFormat.Premul);
+
+                // 新建的位图是空的：必须让下一帧走完整内容重建，
+                // 否则尺寸变化后的第一帧可能被当成“显示内容仍然有效”而只叠加增量线段。
+                _displayZoom = double.NaN;
+                _displayOffset = new Point(0, 0);
             }
 
             // 笔迹层的有效变换（白板模式下不参与 ZoomBorder 变换，恒为恒等）
@@ -997,14 +1106,12 @@ namespace ShowWrite
             }
 
             bool isErasing = _tempStrokes != null && (_isPalmEraserActive || (_isDrawing && _currentIsEraser));
+            bool isPenDrawing = _isDrawing && !_currentIsEraser;
 
             // 是否需要重写 _displayBitmap 内容（CPU 光栅化）。
             // 纯变换帧（拖拽/缩放、无书写）跳过 CPU 光栅化，仅用 GPU 搬运已有内容，
             // 保证笔迹与视频画面在同一次合成中上屏，避免两层一快一慢。
-            bool contentFrame = _forceContentRender
-                || double.IsNaN(_displayZoom)
-                || isErasing
-                || (_isDrawing && !_currentIsEraser);
+            bool contentFrame = _forceContentRender || double.IsNaN(_displayZoom);
 
             if (!isErasing)
             {
@@ -1050,6 +1157,26 @@ namespace ShowWrite
                 _prevRenderOffsetX = effOffset.X;
                 _prevRenderOffsetY = effOffset.Y;
             }
+            else
+            {
+                // 擦除期间按固定间隔重建缓存；节流间隔内的帧直接复用上一张显示位图，
+                // 不再每帧清空并重贴整屏内容。
+                var now = DateTime.UtcNow;
+                bool needEraseRebuild = contentFrame
+                    || _inkCache == null
+                    || _inkCache.Width != pixelWidth
+                    || _inkCache.Height != pixelHeight
+                    || (_erasePreviewDirty &&
+                        (now - _lastEraseRebuildUtc).TotalMilliseconds >= EraseRebuildIntervalMs);
+
+                if (needEraseRebuild)
+                {
+                    RebuildInkCache(_tempStrokes!, effZoom, effOffset, pixelWidth, pixelHeight, renderScaling);
+                    _lastEraseRebuildUtc = now;
+                    _erasePreviewDirty = false;
+                    contentFrame = true;
+                }
+            }
 
             if (contentFrame)
             {
@@ -1082,23 +1209,7 @@ namespace ShowWrite
                         canvas.DrawBitmap(_whiteboardBackgroundBitmap, destRect);
                     }
 
-                    if (isErasing)
-                    {
-                        // 擦除期间按固定间隔用临时笔迹重建缓存，其余帧直接搬运缓存位图
-                        if (_inkCache == null || _inkCache.Width != pixelWidth || _inkCache.Height != pixelHeight ||
-                            (DateTime.UtcNow - _lastEraseRebuildUtc).TotalMilliseconds >= EraseRebuildIntervalMs)
-                        {
-                            RebuildInkCache(_tempStrokes!, effZoom, effOffset, pixelWidth, pixelHeight, renderScaling);
-                            _lastEraseRebuildUtc = DateTime.UtcNow;
-                        }
-                    }
-
                     BlitInkCache(canvas, effZoom, effOffset);
-
-                    if (_isDrawing && !_currentIsEraser)
-                    {
-                        RenderCurrentWetStroke(canvas);
-                    }
                     canvas.Restore();
                 }
 
@@ -1131,6 +1242,12 @@ namespace ShowWrite
                         new Rect(_displayBitmap.Size),
                         new Rect(x, y, Bounds.Width * k, Bounds.Height * k));
                 }
+            }
+
+            // 书写中的湿笔迹用矢量直接画在当前帧上，不改动 / 重新上传显示位图。
+            if (isPenDrawing)
+            {
+                DrawWetStroke(context);
             }
 
             _lastFrameHadInk = hasInkContent;
@@ -1314,7 +1431,39 @@ namespace ShowWrite
             }
         }
 
-        private void RenderCurrentWetStroke(SKCanvas canvas)
+        /// <summary>取当前笔画的矢量画刷，颜色变化时清空画笔缓存。</summary>
+        private IBrush GetWetBrush()
+        {
+            if (_wetBrush == null || _wetBrushColor != _currentColor)
+            {
+                _wetBrush = new SolidColorBrush(Color.FromArgb(
+                    _currentColor.Alpha, _currentColor.Red, _currentColor.Green, _currentColor.Blue));
+                _wetBrushColor = _currentColor;
+                _wetPens.Clear();
+            }
+
+            return _wetBrush;
+        }
+
+        /// <summary>按宽度取（量化后）缓存的圆头画笔，避免每帧创建大量 Pen。</summary>
+        private Pen GetWetPen(IBrush brush, double width)
+        {
+            int key = Math.Max(1, (int)Math.Round(width * 4.0));
+            if (!_wetPens.TryGetValue(key, out var pen))
+            {
+                pen = new Pen(brush, key / 4.0, null, PenLineCap.Round, PenLineJoin.Round, 10.0);
+                _wetPens[key] = pen;
+            }
+
+            return pen;
+        }
+
+        /// <summary>
+        /// 用 Avalonia 矢量命令把湿笔迹直接画在当前帧上。
+        /// 以前每移动一次都要把湿笔迹画进 1920×1080 的 WriteableBitmap，再整张上传给 GPU；
+        /// 现在显示位图只在笔迹提交/变换稳定时更新，移动过程中的帧只画几段矢量线。
+        /// </summary>
+        private void DrawWetStroke(DrawingContext context)
         {
             if (_currentScreenPoints == null ||
                 _currentPointWidths == null ||
@@ -1324,26 +1473,31 @@ namespace ShowWrite
                 return;
             }
 
-            float renderScaling = GetRenderScaling();
+            var brush = GetWetBrush();
+            int segmentCount = _currentScreenPoints.Count - 1;
 
-            using var paint = new SKPaint
+            for (int i = 0; i < segmentCount; i++)
             {
-                Style = SKPaintStyle.Fill,
-                IsAntialias = true,
-                Color = _currentColor
-            };
+                var a = _currentScreenPoints[i];
+                var b = _currentScreenPoints[i + 1];
+                float w1 = _currentPointWidths[i];
+                float w2 = _currentPointWidths[i + 1];
 
-            for (int i = 0; i < _currentScreenPoints.Count - 1; i++)
-            {
-                var p1 = _currentScreenPoints[i];
-                var p2 = _currentScreenPoints[i + 1];
-                RenderSmoothSegment(
-                    canvas,
-                    new SKPoint(p1.X / renderScaling, p1.Y / renderScaling),
-                    new SKPoint(p2.X / renderScaling, p2.Y / renderScaling),
-                    _currentPointWidths[i],
-                    _currentPointWidths[i + 1],
-                    paint);
+                var p1 = new Point(a.X, a.Y);
+                var p2 = new Point(b.X, b.Y);
+                double dx = p2.X - p1.X;
+                double dy = p2.Y - p1.Y;
+
+                if (dx * dx + dy * dy < 0.0001)
+                {
+                    // 单点点击/落笔：画一个圆点
+                    double w = Math.Max(0.5, w1);
+                    context.DrawEllipse(brush, null, new Rect(p1.X - w / 2, p1.Y - w / 2, w, w));
+                }
+                else
+                {
+                    context.DrawLine(GetWetPen(brush, (w1 + w2) * 0.5), p1, p2);
+                }
             }
         }
 
@@ -1498,6 +1652,7 @@ namespace ShowWrite
             _lastModeBeforePalmEraser = IsPenMode;
             _isPalmEraserActive = true;
             _isDrawing = false;
+            _lastEraseRebuildUtc = DateTime.MinValue;
             _currentVideoPoints = null;
             _currentScreenPoints = null;
             _currentPointWidths = null;
@@ -1524,6 +1679,9 @@ namespace ShowWrite
 
         private void ScheduleInvalidate()
         {
+            // 没有笔迹内容时，缩放/平移只需更新模型值，不需要通知笔迹层重绘。
+            if (!HasInkContentForRender && !_lastFrameHadInk) return;
+
             if (_invalidateScheduled) return;
             _invalidateScheduled = true;
             Dispatcher.UIThread.Post(() =>
@@ -1532,6 +1690,13 @@ namespace ShowWrite
                 InvalidateVisual();
             });
         }
+
+        /// <summary>当前是否存在需要绘制的笔迹内容（白板背景也算内容）。</summary>
+        private bool HasInkContentForRender =>
+            _isWhiteboardMode ||
+            _strokes.Count > 0 ||
+            _tempStrokes is { Count: > 0 } ||
+            _isDrawing;
 
         private float CalculatePalmEraserSize(double touchArea)
         {
@@ -1552,20 +1717,8 @@ namespace ShowWrite
             float eraserHeightScreen = eraserSize * 2.0f;
             var eraserRectVideo = GetEraserRectInVideo(videoPoint, eraserWidthScreen, eraserHeightScreen);
 
-            var newStrokes = new List<InkStroke>();
-            foreach (var stroke in _tempStrokes)
-            {
-                if (stroke.VideoPoints == null || stroke.VideoPoints.Count < 2)
-                {
-                    newStrokes.Add(stroke);
-                    continue;
-                }
-
-                var segments = EraseStrokeWithRectangle(stroke, eraserRectVideo);
-                newStrokes.AddRange(segments);
-            }
-
-            _tempStrokes = newStrokes;
+            // 与普通橡皮走同一套擦除/变更检测，避免重复实现。
+            ApplyEraserToPoint(videoPoint, eraserRectVideo);
         }
 
         public void Dispose()

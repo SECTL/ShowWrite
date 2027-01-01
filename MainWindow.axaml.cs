@@ -25,6 +25,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -189,6 +190,35 @@ namespace ShowWrite
 
         private bool _wasMinimized = false;
 
+        // 最小化时的 WGL/Flash 处理
+        private bool _minimizePrepared;
+        private bool _rendererStoppedForMinimize;
+        private DispatcherTimer? _minimizeUncloakTimer;
+        private Win32Properties.CustomWndProcHookCallback? _minimizeWndProcHook;
+
+        // TopLevel.Renderer 在 12.1 中是 internal，且其 IRenderer 接口在引用程序集中也不可直接引用，
+        // 只能拿到对象后反射调用 Start/Stop，用于最小化瞬间暂停窗口出帧。
+        private static readonly System.Reflection.PropertyInfo? s_rendererProperty =
+            typeof(TopLevel).GetProperty("Renderer",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+        private void SetRendererRunning(bool running)
+        {
+            try
+            {
+                var renderer = s_rendererProperty?.GetValue(this);
+                if (renderer == null) return;
+
+                var method = renderer.GetType().GetMethod(
+                    running ? "Start" : "Stop",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                method?.Invoke(renderer, null);
+            }
+            catch
+            {
+            }
+        }
+
         private WhiteboardManager? _whiteboardManager;
 
         public ObservableCollection<WhiteboardPageThumbnail> WhiteboardPageThumbnails => _whiteboardManager?.WhiteboardPageThumbnails ?? new ObservableCollection<WhiteboardPageThumbnail>();
@@ -205,6 +235,12 @@ namespace ShowWrite
         public MainWindow(CameraService cameraService)
         {
             InitializeComponent();
+            WindowTransitions.Disable(this);
+
+            // 拦截系统菜单/任务栏/Win+Down 等最小化路径，在窗口真正最小化前先 cloaking，
+            // 避免 WGL 表面在最小化瞬间显示黑帧。
+            _minimizeWndProcHook = MainWindowWndProcHook;
+            Win32Properties.AddWndProcHookCallback(this, _minimizeWndProcHook);
 
             // 摄像头画面是 1280×720 放大到 2K/4K 全屏显示。默认的高质量插值（双三次）
             // 在弱 GPU 上每帧要吃掉数毫秒填充时间，而视频放大用双线性肉眼几乎无差别。
@@ -316,6 +352,11 @@ namespace ShowWrite
                         _wasMinimized = false;
                         WindowState = WindowState.FullScreen;
                     }
+
+                    if (WindowState != WindowState.Minimized && _rendererStoppedForMinimize)
+                    {
+                        ResumeAfterMinimize();
+                    }
                 }
             };
 
@@ -345,6 +386,15 @@ namespace ShowWrite
                 EndFramePan();
                 _activeTouchPoints.Clear();
                 EndNativePinchZoom();
+            };
+
+            // 二级窗口最小化/关闭后主窗口重新激活：主动提交一帧。
+            // WGL 窗口在重新露出时如果长时间没有新帧，前端缓冲可能短暂显示黑帧。
+            Activated += (_, _) =>
+            {
+                ResumeAfterMinimize();
+                InvalidateVisual();
+                TopLevel.GetTopLevel(this)?.RequestAnimationFrame(_ => { });
             };
 
             PenBtn.AddHandler(PointerPressedEvent, PenBtn_PointerPressed, RoutingStrategies.Tunnel);
@@ -456,14 +506,21 @@ namespace ShowWrite
 
         private void Pinch_PointerMoved(object? sender, PointerEventArgs e)
         {
-            // 拖拽延迟统计：从这次指针移动到下一帧上屏的耗时，就是用户感受到的“跟不跟手”
-            UiDebugOverlay.NotifyInput();
+            var pointerPoint = e.GetCurrentPoint(this);
+
+            // 拖拽延迟统计：从这次指针移动到下一帧上屏的耗时，就是用户感受到的“跟不跟手”。
+            // 仅在真正按下/平移时统计；鼠标悬停也会触发 PointerMoved，若每次都请求动画帧，
+            // 调试浮层自己就会驱动渲染循环，测出来的“帧率”和实际交互无关。
+            if (pointerPoint.Properties.IsLeftButtonPressed || _isFramePanActive || e.Pointer.Type == PointerType.Touch)
+            {
+                UiDebugOverlay.NotifyInput();
+            }
 
             // 鼠标帧驱动平移：不进捏合字典，单独走这条路
             if (e.Pointer.Type == PointerType.Mouse)
             {
                 if (_isFramePanActive && e.Pointer.Id == _framePanPointerId &&
-                    e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+                    pointerPoint.Properties.IsLeftButtonPressed)
                 {
                     _framePanLatestPointer = e.GetPosition(ZoomBorder);
                     RequestFramePanFrame();
@@ -1536,14 +1593,22 @@ namespace ShowWrite
 
             _ = InitializeLicenseAsync();
 
-            // 启动图阶段已连接摄像头时直接触发已启动逻辑；否则正常发起连接
+            // 启动图阶段已经发起过连接时（成功/失败/仍在扫描）不要再次触发：
+            // 没有摄像头时重复扫描 MSMF 设备会占用后台 CPU，叠加上启动动画会让帧率明显下降。
+            // 直接构造 MainWindow 的场景下 HasAttemptedConnection 为 false，仍会正常发起连接。
             if (_cameraService.IsConnected)
             {
                 OnCameraStarted();
             }
-            else
+            else if (!_cameraService.HasAttemptedConnection)
             {
                 _cameraService.DetectAndConnectCamera();
+            }
+            else if (_cameraService.LastError is { } lastError)
+            {
+                // 启动图阶段就失败的连接不会再有 ErrorOccurred 事件（此时主窗口还没订阅），
+                // 这里补一次错误处理，确保加载动画/大图标不会残留在主窗口中央。
+                OnCameraError(lastError);
             }
 
             InitializeGlobalHotKey();
@@ -1651,6 +1716,15 @@ namespace ShowWrite
 
         private void OnCameraError(string message)
         {
+            // 摄像头连接失败后必须停掉加载动画并收起 7 个大型 SVG 图标，
+            // 否则它们会作为全屏覆盖层常驻，既挡画面又持续消耗合成/光栅化开销。
+            StopLoadingAnimation();
+            var loadingPanel = this.FindControl<StackPanel>("LoadingElementsPanel");
+            if (loadingPanel != null)
+            {
+                loadingPanel.IsVisible = false;
+            }
+
             StatusText.Inlines?.Clear();
             StatusText.Inlines?.Add(new Run(message));
             StatusText.IsVisible = true;
@@ -1888,8 +1962,108 @@ namespace ShowWrite
             MoreMenuPopup.IsOpen = !MoreMenuPopup.IsOpen;
         }
 
+        private const int SwMinimize = 6;
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+
+        private IntPtr MainWindowWndProcHook(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            const uint WM_SYSCOMMAND = 0x0112;
+            const uint WM_SIZE = 0x0005;
+            const long SC_MINIMIZE = 0xF020;
+            const long SC_RESTORE = 0xF120;
+            const long SIZE_MINIMIZED = 1;
+
+            if (msg == WM_SYSCOMMAND)
+            {
+                var command = wParam.ToInt64() & 0xFFF0;
+                if (command == SC_MINIMIZE)
+                {
+                    // 系统菜单/任务栏/Win+Down 最小化：先隐藏并停止出帧，再走系统最小化。
+                    PrepareForMinimize();
+                }
+                else if (command == SC_RESTORE)
+                {
+                    ResumeAfterMinimize();
+                }
+            }
+            else if (msg == WM_SIZE && (lParam.ToInt64() & 0xFFFF) != SIZE_MINIMIZED)
+            {
+                // 某些恢复路径（任务栏/其他程序调用 ShowWindow）不一定触发 Activated，
+                // 这里按窗口尺寸变化兜底恢复渲染。
+                ResumeAfterMinimize();
+            }
+
+            return IntPtr.Zero;
+        }
+
+        /// <summary>
+        /// WGL 窗口最小化时 DWM 可能先显示一帧黑色 OpenGL 表面。这里先 cloaking 窗口并暂停渲染器，
+        /// 等系统最小化完成后再取消 cloaking，避免可见的黑帧。
+        /// </summary>
+        private void PrepareForMinimize()
+        {
+            if (_minimizePrepared) return;
+            _minimizePrepared = true;
+
+            WindowTransitions.SetCloaked(this, true);
+
+            if (!_rendererStoppedForMinimize)
+            {
+                SetRendererRunning(false);
+                _rendererStoppedForMinimize = true;
+            }
+
+            _minimizeUncloakTimer?.Stop();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+            _minimizeUncloakTimer = timer;
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                // 此时窗口已经最小化，取消 cloaking 不会让窗口重新露出来。
+                WindowTransitions.SetCloaked(this, false);
+                if (ReferenceEquals(_minimizeUncloakTimer, timer))
+                    _minimizeUncloakTimer = null;
+            };
+            timer.Start();
+        }
+
+        private void ResumeAfterMinimize()
+        {
+            _minimizeUncloakTimer?.Stop();
+            _minimizeUncloakTimer = null;
+            WindowTransitions.SetCloaked(this, false);
+
+            if (_rendererStoppedForMinimize)
+            {
+                _rendererStoppedForMinimize = false;
+                SetRendererRunning(true);
+            }
+
+            _minimizePrepared = false;
+        }
+
         private void Minimize_Click(object? sender, RoutedEventArgs e)
         {
+            var handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (handle != IntPtr.Zero)
+            {
+                // 直接用 Win32 最小化。Avalonia 的 WindowState = Minimized 对 FullScreen 窗口
+                // 会先把窗口还原成普通窗口（SetFullScreen(false)），再最小化，视觉上就是
+                // “黑屏 → 显示软件 → 再最小化”。直接 SW_MINIMIZE 不改变全屏样式和位置。
+                PrepareForMinimize();
+                ShowWindow(handle, SwMinimize);
+                if (!IsIconic(handle))
+                {
+                    ResumeAfterMinimize();
+                }
+                return;
+            }
+
             WindowState = WindowState.Minimized;
         }
 

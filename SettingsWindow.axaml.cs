@@ -67,6 +67,8 @@ namespace ShowWrite
         public SettingsWindow()
         {
             InitializeComponent();
+            WindowTransitions.Disable(this);
+            WindowTransitions.HideUntilFirstFrame(this);
 
             RequestedThemeVariant = ThemeManager.CurrentTheme == ThemeType.Dark
                 ? ThemeVariant.Dark
@@ -140,14 +142,6 @@ namespace ShowWrite
             if (_settingsSplitView != null)
             {
                 _settingsSplitView.IsPaneOpen = !_settingsSplitView.IsPaneOpen;
-            }
-        }
-
-        private void TitleBar_PointerPressed(object? sender, PointerPressedEventArgs e)
-        {
-            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            {
-                BeginMoveDrag(e);
             }
         }
 
@@ -356,15 +350,23 @@ namespace ShowWrite
             _defaultCameraComboBox.Items.Add(new ComboBoxItem { Content = "正在扫描摄像头...", IsEnabled = false });
             _defaultCameraComboBox.SelectedIndex = 0;
 
+            var deviceNames = _cameraService?.GetCameraDeviceNames() ?? new Dictionary<int, string>();
+
             var scanned = await System.Threading.Tasks.Task.Run(() =>
             {
                 var cameras = new List<int>();
+
+                // 系统里没有任何摄像头类设备（只剩扫描仪/打印机等）时不必逐个 MSMF 探测，
+                // 否则“刷新”会卡很久，看起来像扫描失败/卡死。
+                if (deviceNames.Count == 0)
+                    return cameras;
+
                 for (int i = 0; i < 10; i++)
                 {
                     try
                     {
-                        using var test = new OpenCvSharp.VideoCapture(i, OpenCvSharp.VideoCaptureAPIs.MSMF);
-                        if (test.IsOpened())
+                        using var test = CameraService.TryOpenCamera(i);
+                        if (test != null)
                             cameras.Add(i);
                     }
                     catch { }
@@ -374,7 +376,7 @@ namespace ShowWrite
 
             var config = Config.Load();
             config.AvailableCameraIndices = scanned;
-            config.AvailableCameraNames = _cameraService?.GetCameraDeviceNames() ?? new Dictionary<int, string>();
+            config.AvailableCameraNames = deviceNames;
             config.LastScanTime = DateTime.Now;
             // 当前默认摄像头不在新列表中时回退到第一台
             int currentDevice = (config.CurrentCameraIndex >= 0 && config.CurrentCameraIndex < _availableCameras.Count)

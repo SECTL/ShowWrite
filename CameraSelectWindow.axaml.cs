@@ -31,6 +31,8 @@ public partial class CameraSelectWindow : Avalonia.Controls.Window
     public CameraSelectWindow()
     {
         InitializeComponent();
+        WindowTransitions.Disable(this);
+        WindowTransitions.HideUntilFirstFrame(this);
         ApplyThemeVariant();
     }
 

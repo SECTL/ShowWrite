@@ -74,7 +74,21 @@ namespace ShowWrite
                 }
             };
 
-            await animation.RunAsync(target);
+            // WGL(OpenGL) 渲染下，合成器驱动的动画在部分老驱动（Intel HD 4600 实测）上
+            // 可能一次都不推进、RunAsync 永远不完成，await 挂死导致面板停在屏幕外
+            // “看起来卡死/不显示”（控件其实已可命中）。加超时兜底：到点后取消动画
+            // 并强制落到终态，保证控件一定显示；动画正常时行为不变。
+            using var cts = new System.Threading.CancellationTokenSource(duration + TimeSpan.FromMilliseconds(250));
+            try
+            {
+                await animation.RunAsync(target, cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // 超时：下方强制终态
+            }
+
+            transform.X = to;
         }
     }
 }

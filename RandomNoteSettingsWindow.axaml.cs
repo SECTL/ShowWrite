@@ -62,6 +62,8 @@ namespace ShowWrite
         {
             _cameraService = cameraService ?? throw new ArgumentNullException(nameof(cameraService));
             InitializeComponent();
+            WindowTransitions.Disable(this);
+            WindowTransitions.HideUntilFirstFrame(this);
 
             // 查找控件
             _enableToggleSwitch = this.FindControl<ToggleSwitch>("EnableToggleSwitch");

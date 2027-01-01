@@ -44,6 +44,13 @@ namespace ShowWrite
         private List<int> _availableCameraIndices = new();
         private Config _config = new();   // 使用全局 Config
 
+        // 是否已经尝试过连接（启动图阶段调用过 DetectAndConnectCamera）。
+        // 主窗口打开时据此避免重复扫描/重复打开摄像头；没有摄像头时尤其重要，
+        // 重复扫描 MSMF 设备会白白占用后台 CPU 并拖慢 UI。
+        private volatile bool _attemptedConnection;
+        private volatile string? _lastError;
+        private int _scanning;
+
         private Mat? _perspectiveMatrix;
         private bool _hasPerspectiveTransform = false;
         private Point2f[]? _sourcePoints;
@@ -54,6 +61,12 @@ namespace ShowWrite
         public int CameraCount => _availableCameraIndices.Count;
         public int CurrentCameraIndex => _currentCameraIndex;
         public bool HasPerspectiveTransform => _hasPerspectiveTransform;
+
+        /// <summary>启动阶段是否已经发起过摄像头连接（成功、失败或仍在扫描）。</summary>
+        public bool HasAttemptedConnection => _attemptedConnection;
+
+        /// <summary>最近一次连接失败的原因；连接成功后清空。主窗口打开时用它补显启动阶段已经发生的失败。</summary>
+        public string? LastError => _lastError;
         public bool IsConnected
         {
             get
@@ -113,6 +126,8 @@ namespace ShowWrite
         /// </summary>
         public void DetectAndConnectCamera()
         {
+            _attemptedConnection = true;
+            _lastError = null;
             _connectCancelled = false;
             _config = Config.Load();   // 使用全局 Config 的静态方法
 
@@ -130,7 +145,7 @@ namespace ShowWrite
                     UsingCachedCameras?.Invoke();
                     if (!_connectCancelled)
                     {
-                        StartCapture(cameraIdx);
+                        StartCapture(cameraIdx, fromCache: true);
                     }
                     return;
                 }
@@ -144,46 +159,65 @@ namespace ShowWrite
         /// </summary>
         public void ScanCameras()
         {
+            // 防止启动图和主窗口同时触发扫描，造成多个 MSMF 枚举互相争抢设备/CPU。
+            if (Interlocked.Exchange(ref _scanning, 1) != 0)
+                return;
+
             Task.Run(() =>
             {
-                var foundCameras = new List<int>();
-
-                for (int i = 0; i < 5; i++)
+                try
                 {
-                    try
+                    var foundCameras = new List<int>();
+                    var deviceNames = GetCameraDeviceNames();
+
+                    // 系统里一个摄像头设备都没有时，直接跳过 0-4 的 MSMF 探测。
+                    // 没有摄像头时每次 new VideoCapture(i, MSMF) 都可能耗时较长并占用后台 CPU，
+                    // 这是“没接摄像头但帧率莫名下降/启动卡顿”的一个来源。
+                    if (deviceNames.Count > 0)
                     {
-                        using var test = new VideoCapture(i, VideoCaptureAPIs.MSMF);
-                        if (test.IsOpened())
-                            foundCameras.Add(i);
-                    }
-                    catch { }
-                }
-
-                _availableCameraIndices = foundCameras;
-                _config.AvailableCameraIndices = foundCameras;
-                _config.AvailableCameraNames = GetCameraDeviceNames();
-                _config.LastScanTime = DateTime.Now;
-                _config.Save();   // 保存到全局配置
-
-                Dispatcher.UIThread.Post(() =>
-                {
-                    ScanComplete?.Invoke();
-
-                    if (_availableCameraIndices.Count > 0)
-                    {
-                        _currentCameraIndex = 0;
-                        _config.CurrentCameraIndex = 0;
-                        _config.Save();
-                        if (!_connectCancelled)
+                        for (int i = 0; i < 5; i++)
                         {
-                            StartCapture(_availableCameraIndices[0]);
+                            try
+                            {
+                                using var test = TryOpenCamera(i);
+                                if (test != null)
+                                    foundCameras.Add(i);
+                            }
+                            catch { }
                         }
                     }
-                    else
+
+                    _availableCameraIndices = foundCameras;
+                    _config.AvailableCameraIndices = foundCameras;
+                    _config.AvailableCameraNames = deviceNames;
+                    _config.LastScanTime = DateTime.Now;
+                    _config.Save();   // 保存到全局配置
+
+                    Dispatcher.UIThread.Post(() =>
                     {
-                        ErrorOccurred?.Invoke("未检测到摄像头");
-                    }
-                });
+                        ScanComplete?.Invoke();
+
+                        if (_availableCameraIndices.Count > 0)
+                        {
+                            _currentCameraIndex = 0;
+                            _config.CurrentCameraIndex = 0;
+                            _config.Save();
+                            if (!_connectCancelled)
+                            {
+                                StartCapture(_availableCameraIndices[0]);
+                            }
+                        }
+                        else
+                        {
+                            _lastError = "未检测到摄像头";
+                            ErrorOccurred?.Invoke("未检测到摄像头");
+                        }
+                    });
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _scanning, 0);
+                }
             });
         }
 
@@ -217,17 +251,71 @@ namespace ShowWrite
                 foreach (ManagementObject obj in searcher.Get())
                 {
                     string? name = obj["Name"]?.ToString();
-                    if (!string.IsNullOrEmpty(name))
-                    {
-                        result[index] = name;
-                        index++;
-                    }
+                    if (string.IsNullOrEmpty(name)) continue;
+
+                    // 扫描仪/打印机/传真机也会挂在 Image 类下，不能被当成摄像头。
+                    // 没有摄像头但系统里有一体机扫描仪时，原逻辑会误以为存在摄像头，
+                    // 于是每次启动都去 MSMF 探测 0-4，浪费大量后台 CPU 拖低帧率。
+                    if (IsScannerOrPrinter(obj, name)) continue;
+
+                    result[index] = name;
+                    index++;
                 }
             }
             catch
             {
             }
             return result;
+        }
+
+        /// <summary>
+        /// 打开指定摄像头索引，优先 MSMF，失败再尝试 DirectShow。
+        /// 部分老摄像头/采集卡只支持 DirectShow；只试 MSMF 会误报“找不到摄像头”。
+        /// 返回 null 表示两种后端都打不开。
+        /// </summary>
+        internal static VideoCapture? TryOpenCamera(int cameraIndex)
+        {
+            foreach (var api in new[] { VideoCaptureAPIs.MSMF, VideoCaptureAPIs.DSHOW })
+            {
+                try
+                {
+                    var capture = new VideoCapture(cameraIndex, api);
+                    if (capture.IsOpened())
+                        return capture;
+                    capture.Dispose();
+                }
+                catch
+                {
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>判断 WMI 成像设备是否其实是扫描仪/打印机/传真机，而非摄像头。</summary>
+        private static bool IsScannerOrPrinter(ManagementObject obj, string name)
+        {
+            try
+            {
+                var pnpClass = obj["PNPClass"]?.ToString() ?? string.Empty;
+                if (pnpClass.Equals("Camera", StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                var service = obj["Service"]?.ToString() ?? string.Empty;
+                if (service.Contains("scan", StringComparison.OrdinalIgnoreCase) ||
+                    service.Contains("print", StringComparison.OrdinalIgnoreCase) ||
+                    service.Contains("fax", StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                var lowerName = name.ToLowerInvariant();
+                return lowerName.Contains("scan") || lowerName.Contains("print") ||
+                       lowerName.Contains("fax") || lowerName.Contains("扫描") ||
+                       lowerName.Contains("打印") || lowerName.Contains("传真");
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public int GetCameraIndexByName(string name)
@@ -253,7 +341,7 @@ namespace ShowWrite
         /// 向 UI Post 过期 VideoCapture 覆盖新 _capture（资源泄漏 + 设备冲突）。
         /// 带重试打开：从照片模式退出后摄像头驱动可能未立即释放设备，需短暂等待重试。
         /// </summary>
-        public void StartCapture(int cameraIndex)
+        public void StartCapture(int cameraIndex, bool fromCache = false)
         {
             if (_connectCancelled) return;
 
@@ -276,12 +364,9 @@ namespace ShowWrite
                         if (_captureGeneration != generation || _connectCancelled)
                             return;
 
-                        capture = new VideoCapture(cameraIndex, VideoCaptureAPIs.MSMF);
-                        if (capture.IsOpened())
+                        capture = TryOpenCamera(cameraIndex);
+                        if (capture != null)
                             break;
-
-                        capture.Dispose();
-                        capture = null;
 
                         if (attempt < maxRetries - 1)
                             Thread.Sleep(300);
@@ -290,8 +375,18 @@ namespace ShowWrite
                     if (capture == null || !capture.IsOpened())
                     {
                         capture?.Dispose();
+                        _lastError = $"无法打开摄像头 {cameraIndex}";
                         Dispatcher.UIThread.Post(() =>
                         {
+                            // 缓存索引失效（例如摄像头已拔掉）时清掉缓存，
+                            // 避免每次启动都重复尝试打开一个不存在的设备。
+                            if (fromCache && _captureGeneration == generation)
+                            {
+                                _availableCameraIndices = new List<int>();
+                                _config.AvailableCameraIndices = new List<int>();
+                                _config.Save();
+                            }
+
                             ErrorOccurred?.Invoke($"无法打开摄像头 {cameraIndex}");
                         });
                         return;
@@ -335,6 +430,7 @@ namespace ShowWrite
                             }
 
                             _capture = capture;
+                            _lastError = null;
 
                             _frameWidth = width;
                             _frameHeight = height;
@@ -368,6 +464,7 @@ namespace ShowWrite
                     capture?.Release();
                     capture?.Dispose();
                     mat?.Dispose();
+                    _lastError = $"启动摄像头失败: {ex.Message}";
 
                     Dispatcher.UIThread.Post(() =>
                     {

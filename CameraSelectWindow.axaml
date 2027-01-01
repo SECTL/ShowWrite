@@ -9,9 +9,7 @@
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         CanResize="False"
-        Background="{DynamicResource ThemeSurface}"
-        ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaTitleBarHeightHint="-1">
+        Background="{DynamicResource ThemeSurface}">
 
     <Window.Styles>
         <Style Selector="Button.camera-btn">
@@ -30,7 +28,7 @@
         </Style>
     </Window.Styles>
 
-    <Grid Margin="20,50,20,20">
+    <Grid Margin="20,20,20,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>

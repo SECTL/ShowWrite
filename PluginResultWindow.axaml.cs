@@ -10,6 +10,8 @@ namespace ShowWrite
         public PluginResultWindow()
         {
             InitializeComponent();
+            WindowTransitions.Disable(this);
+            WindowTransitions.HideUntilFirstFrame(this);
         }
 
         public void SetResult(string result, bool isUrl)

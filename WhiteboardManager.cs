@@ -174,7 +174,8 @@ namespace ShowWrite
 
             Grid.SetRowSpan(_inkCanvas, 2);
             _inkCanvas.SetWhiteboardMode();
-            _inkCanvas.IsHitTestVisible = true;
+            // 只有画笔/橡皮模式才接管指针；移动模式下让事件穿透给 ZoomBorder 平移。
+            _inkCanvas.IsHitTestVisible = _inkCanvas.IsPenMode || _inkCanvas.IsEraserMode;
 
             WhiteboardModeEntered?.Invoke();
         }
@@ -241,7 +242,9 @@ namespace ShowWrite
             _inkCanvas.ExitWhiteboardMode();
             _inkCanvas.ClearStrokes();
             _inkCanvas.SetWhiteboardBackground(null);
-            _inkCanvas.IsHitTestVisible = false;
+            // 下方已经把工具 UI 复位到“移动”，笔迹层也同步回移动模式，
+            // 避免 UI 显示移动、InkCanvas 却仍停留在画笔/橡皮状态。
+            _inkCanvas.SetMoveMode();
             Grid.SetRowSpan(_inkCanvas, 1);
             _inkCanvas.SetStrokes(_videoStrokesBackup);
 

@@ -30,6 +30,14 @@ namespace ShowWrite
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
 
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        private const int SwRestore = 9;
+
         public sealed class OpenRequest
         {
             public List<string> Files { get; set; } = new();
@@ -158,7 +166,14 @@ namespace ShowWrite
 
             var handle = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
             if (handle != IntPtr.Zero)
+            {
+                // 主窗口是直接 SW_MINIMIZE 最小化的，Avalonia 的 WindowState 可能仍报告 FullScreen。
+                // 这里再按原生窗口状态恢复一次，保证转发文件时能把最小化的主窗口带回来。
+                if (IsIconic(handle))
+                    ShowWindow(handle, SwRestore);
+
                 SetForegroundWindow(handle);
+            }
         }
 
         private static void SendToRunningInstance(string pipeName, List<string> files)

@@ -91,28 +91,13 @@ namespace ShowWrite
             SplashWindow splash,
             CameraService cameraService)
         {
-            var tcs = new TaskCompletionSource<bool>();
-            int finished = 0;
+            // RunContinuationsAsynchronously：超时回调在线程池线程完成 tcs 时，
+            // 不能让 StartNormalModeAsync 的后续代码（创建 Avalonia 窗口）在该线程内联执行，
+            // 否则会抛 “The calling thread cannot access this object because a different thread owns it”。
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            // 超时保护（8 秒），防止摄像头连接卡死导致无法进入主程序
-            using var timeoutCts = new CancellationTokenSource();
-            timeoutCts.Token.Register(() =>
-            {
-                if (Interlocked.CompareExchange(ref finished, 1, 0) == 0)
-                    tcs.TrySetResult(false);
-            });
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(8));
-
-            Action cameraStartedHandler = () =>
-            {
-                if (Interlocked.CompareExchange(ref finished, 1, 0) == 0)
-                    tcs.TrySetResult(true);
-            };
-            Action<string> errorHandler = _ =>
-            {
-                if (Interlocked.CompareExchange(ref finished, 1, 0) == 0)
-                    tcs.TrySetResult(false);
-            };
+            Action cameraStartedHandler = () => tcs.TrySetResult(true);
+            Action<string> errorHandler = _ => tcs.TrySetResult(false);
 
             cameraService.CameraStarted += cameraStartedHandler;
             cameraService.ErrorOccurred += errorHandler;
@@ -120,37 +105,42 @@ namespace ShowWrite
             // 异步启动摄像头连接过程
             cameraService.DetectAndConnectCamera();
 
-            // 等待摄像头连接完成或超时
-            await tcs.Task;
+            // 等待摄像头连接完成或超时。用 WhenAny 代替 CancellationTokenSource 回调，
+            // 避免线程池定时器回调里直接完成 TCS 并同步续体。
+            await Task.WhenAny(tcs.Task, Task.Delay(TimeSpan.FromSeconds(8)));
 
             // 取消临时事件订阅
             cameraService.CameraStarted -= cameraStartedHandler;
             cameraService.ErrorOccurred -= errorHandler;
 
-            try
+            // 无论从哪个线程恢复，创建/显示窗口都必须回到 Avalonia UI 线程。
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
-                // 关闭启动图，启动主窗口
-                var mainWindow = new MainWindow(cameraService);
-                desktop.MainWindow = mainWindow;
-                MainWindow = mainWindow;
-
-                var pendingFiles = Program.TakePendingFiles();
-                if (pendingFiles.Count > 0)
+                try
                 {
-                    mainWindow.OpenFiles(pendingFiles);
+                    // 关闭启动图，启动主窗口
+                    var mainWindow = new MainWindow(cameraService);
+                    desktop.MainWindow = mainWindow;
+                    MainWindow = mainWindow;
+
+                    var pendingFiles = Program.TakePendingFiles();
+                    if (pendingFiles.Count > 0)
+                    {
+                        mainWindow.OpenFiles(pendingFiles);
+                    }
+
+                    mainWindow.Show();
+                    splash.Close();
+
+                    // 启动完成后异步检查并更新启动图（不占用启动时间）
+                    _ = BootImageUpdater.CheckAndUpdateAsync();
                 }
-
-                mainWindow.Show();
-                splash.Close();
-
-                // 启动完成后异步检查并更新启动图（不占用启动时间）
-                _ = BootImageUpdater.CheckAndUpdateAsync();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[App] 主窗口启动失败: {ex.Message}");
-                splash.Close();
-            }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[App] 主窗口启动失败: {ex.Message}");
+                    splash.Close();
+                }
+            });
         }
     }
 
