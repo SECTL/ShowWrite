@@ -133,6 +133,11 @@ namespace ShowWrite
             {
                 s_instance.StopTicking();
             }
+
+            // 强制提交一帧：F12 切换浮层后尽快把新画面交给合成器/DWM，
+            // 避免截图工具或窗口缩略图拿到切换前的旧帧。
+            s_instance._topLevel.InvalidateVisual();
+            s_instance._topLevel.RequestAnimationFrame(_ => { });
         }
 
         /// <summary>
@@ -408,10 +413,11 @@ namespace ShowWrite
         }
 
         private double _lastLogMs;
+        private readonly object _logWriteLock = new();
 
         /// <summary>
         /// 同时把指标写进日志文件（%TEMP%\showwrite-perf.log），便于不看屏幕也能拿到数据。
-        /// 每 1 秒最多写一行，避免日志本身影响性能。
+        /// 每 1 秒最多写一行，并且放到线程池写，避免磁盘 I/O 卡住 UI/渲染线程。
         /// </summary>
         private void WriteLog(string line)
         {
@@ -419,15 +425,22 @@ namespace ShowWrite
             if (nowMs - _lastLogMs < 1000) return;
             _lastLogMs = nowMs;
 
-            try
+            var text = $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}";
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
-                var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "showwrite-perf.log");
-                System.IO.File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}");
-            }
-            catch
-            {
-                // 日志失败不能影响主流程
-            }
+                try
+                {
+                    var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "showwrite-perf.log");
+                    lock (_logWriteLock)
+                    {
+                        System.IO.File.AppendAllText(path, text);
+                    }
+                }
+                catch
+                {
+                    // 日志失败不能影响主流程
+                }
+            });
         }
     }
 }

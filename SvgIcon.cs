@@ -1,8 +1,13 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Svg.Skia;
+using SkiaSharp;
+using Svg.Model;
 
 namespace ShowWrite;
 
@@ -31,6 +36,14 @@ public class SvgIcon : Image
         ["chevron-left"] = """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M15 6l-6 6l6 6" /></svg>""",
         ["chevron-right"] = """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M9 6l6 6l-6 6" /></svg>""",
         ["plus"] = """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>""",
+        ["refresh"] = """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4" /><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" /></svg>""",
+        ["check"] = """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M5 12l5 5l10 -10" /></svg>""",
+        ["close"] = """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg>""",
+        ["crop"] = """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M8 5v10a1 1 0 0 0 1 1h10" /><path d="M5 8h10a1 1 0 0 1 1 1v10" /></svg>""",
+        ["notebook"] = """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M6 4h11a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-11a1 1 0 0 1 -1 -1v-14a1 1 0 0 1 1 -1" /><path d="M9 4v16" /><path d="M12 8l4 0" /><path d="M12 12l4 0" /></svg>""",
+        ["settings"] = """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065" /><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /></svg>""",
+        ["logout"] = """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2" /><path d="M9 12h12l-3 -3" /><path d="M18 15l3 -3" /></svg>""",
+        ["search"] = """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /><path d="M21 21l-6 -6" /></svg>""",
     };
 
     public static readonly StyledProperty<string?> IconNameProperty =
@@ -39,7 +52,14 @@ public class SvgIcon : Image
     public static readonly StyledProperty<IBrush?> IconBrushProperty =
         AvaloniaProperty.Register<SvgIcon, IBrush?>(nameof(IconBrush));
 
-    private SvgImage? _svgImage;
+    // SVG 图标是静态图形。之前每个 SvgIcon 每帧都提交一次 Skia 自定义绘制命令，
+    // 主窗口工具栏有二十多个图标，每帧重复走 SVG 路径解析/绘制会明显吃 GPU/CPU。
+    // 这里按 (图标名, 颜色) 预光栅化成小位图并缓存，Image 每帧只需要画一张纹理。
+    private static readonly Dictionary<(string Name, uint Color, int Size), Bitmap> s_bitmapCache = new();
+    private const int CachePixelSize = 96;
+
+    // 极端情况下 Skia 直接光栅化失败时退回原来的 SvgImage 路径。
+    private SvgImage? _fallbackSvgImage;
 
     static SvgIcon()
     {
@@ -64,22 +84,97 @@ public class SvgIcon : Image
         set => SetValue(IconBrushProperty, value);
     }
 
-    private void OnIconNameChanged()
+    private void OnIconNameChanged() => UpdateSource();
+
+    private void OnIconBrushChanged() => UpdateSource();
+
+    private void UpdateSource()
     {
-        if (IconName is not null && s_icons.TryGetValue(IconName, out var svg))
+        if (string.IsNullOrEmpty(IconName) || !s_icons.TryGetValue(IconName, out var svg))
         {
-            var source = SvgSource.LoadFromSvg(svg);
-            var color = GetColorFromBrush();
-            _svgImage = new SvgImage { CurrentColor = color, Source = source };
-            Source = _svgImage;
+            Source = null;
+            return;
+        }
+
+        var color = GetColorFromBrush();
+        var key = (IconName, ToColorKey(color), CachePixelSize);
+        if (s_bitmapCache.TryGetValue(key, out var cached))
+        {
+            _fallbackSvgImage = null;
+            Source = cached;
+            return;
+        }
+
+        var bitmap = RenderSvgToBitmap(svg, color, CachePixelSize);
+        if (bitmap != null)
+        {
+            s_bitmapCache[key] = bitmap;
+            _fallbackSvgImage = null;
+            Source = bitmap;
+            return;
+        }
+
+        // 兜底：保持原来的矢量绘制方式，至少不要丢图标。
+        try
+        {
+            _fallbackSvgImage = new SvgImage
+            {
+                CurrentColor = color,
+                Source = SvgSource.LoadFromSvg(svg)
+            };
+            Source = _fallbackSvgImage;
+        }
+        catch
+        {
+            Source = null;
         }
     }
 
-    private void OnIconBrushChanged()
+    private static uint ToColorKey(Color? color)
     {
-        if (_svgImage is not null)
+        if (color is not { } c) return 0;
+        return ((uint)c.A << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
+    }
+
+    /// <summary>把 SVG 光栅化成固定像素尺寸的小位图（只做一次，之后按颜色复用）。</summary>
+    private static Bitmap? RenderSvgToBitmap(string svg, Color? color, int pixelSize)
+    {
+        try
         {
-            _svgImage.CurrentColor = GetColorFromBrush();
+            SvgParameters? parameters = color is { } c
+                ? new SvgParameters(null, null, System.Drawing.Color.FromArgb(c.A, c.R, c.G, c.B))
+                : null;
+
+            using var source = SvgSource.LoadFromSvg(svg, parameters);
+            var picture = source.Picture;
+            if (picture is null) return null;
+
+            var bounds = picture.CullRect;
+            if (bounds.Width <= 0 || bounds.Height <= 0) return null;
+
+            var info = new SKImageInfo(pixelSize, pixelSize, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var bitmap = new SKBitmap(info);
+            using var canvas = new SKCanvas(bitmap);
+            canvas.Clear(SKColors.Transparent);
+
+            float scale = Math.Min(pixelSize / bounds.Width, pixelSize / bounds.Height);
+            float destWidth = bounds.Width * scale;
+            float destHeight = bounds.Height * scale;
+            canvas.Translate((pixelSize - destWidth) / 2f, (pixelSize - destHeight) / 2f);
+            canvas.Scale(scale);
+            canvas.Translate(-bounds.Left, -bounds.Top);
+            canvas.DrawPicture(picture);
+            canvas.Flush();
+
+            using var image = SKImage.FromBitmap(bitmap);
+            using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+            if (data is null) return null;
+
+            return new Bitmap(new MemoryStream(data.ToArray()));
+        }
+        catch
+        {
+            return null;
         }
     }
 

@@ -60,6 +60,18 @@ namespace ShowWrite
         public WriteableBitmap? FrameBitmap => _frameBitmap;
         public int CameraCount => _availableCameraIndices.Count;
         public int CurrentCameraIndex => _currentCameraIndex;
+
+        /// <summary>当前正在使用的摄像头设备索引（0/1/2…），未连接时返回 -1。</summary>
+        public int CurrentCameraDeviceIndex
+        {
+            get
+            {
+                var list = _availableCameraIndices;
+                return list.Count > 0 && _currentCameraIndex >= 0 && _currentCameraIndex < list.Count
+                    ? list[_currentCameraIndex]
+                    : -1;
+            }
+        }
         public bool HasPerspectiveTransform => _hasPerspectiveTransform;
 
         /// <summary>启动阶段是否已经发起过摄像头连接（成功、失败或仍在扫描）。</summary>
@@ -667,22 +679,66 @@ namespace ShowWrite
         }
 
         /// <summary>
-        /// 切换到指定索引的摄像头
+        /// 切换到指定索引的摄像头。
+        /// saveAsDefault=false 时只临时切换当前正在使用的摄像头，不修改配置里的默认摄像头；
+        /// 由悬浮窗的“设为默认”按钮调用 <see cref="SetCurrentCameraAsDefault"/> 持久化。
         /// </summary>
-        public void SwitchToCamera(int cameraIndex)
+        public bool SwitchToCamera(int cameraIndex, bool saveAsDefault = true)
         {
-            if (_availableCameraIndices.Count == 0)
-                return;
+            if (_availableCameraIndices.Count == 0 || !_availableCameraIndices.Contains(cameraIndex))
+            {
+                // 悬浮窗刚扫描过摄像头时，配置已更新，但内存里的列表可能还是旧的。
+                var cfg = Config.Load();
+                if (!cfg.AvailableCameraIndices.Contains(cameraIndex))
+                    return false;
+
+                _availableCameraIndices = new List<int>(cfg.AvailableCameraIndices);
+                _config = cfg;
+            }
 
             var pos = _availableCameraIndices.IndexOf(cameraIndex);
             if (pos < 0)
-                return;
+                return false;
 
             _currentCameraIndex = pos;
-            _config.CurrentCameraIndex = _currentCameraIndex;
-            _config.Save();
+            if (saveAsDefault)
+            {
+                TrySaveDefaultCamera(cameraIndex);
+            }
 
             StartCapture(cameraIndex);
+            return true;
+        }
+
+        /// <summary>把当前正在使用的摄像头保存为默认摄像头。</summary>
+        public bool SetCurrentCameraAsDefault()
+        {
+            var device = CurrentCameraDeviceIndex;
+            if (device < 0)
+                return false;
+
+            var cfg = Config.Load();
+            var pos = cfg.AvailableCameraIndices.IndexOf(device);
+            if (pos < 0)
+                return false;
+
+            cfg.CurrentCameraIndex = pos;
+            cfg.Save();
+            _config = cfg;
+            return true;
+        }
+
+        private bool TrySaveDefaultCamera(int cameraIndex)
+        {
+            var cfg = Config.Load();
+            var pos = cfg.AvailableCameraIndices.IndexOf(cameraIndex);
+            if (pos < 0)
+                return false;
+
+            cfg.CurrentCameraIndex = pos;
+            cfg.Save();
+            _config = cfg;
+            return true;
         }
 
         // ---------- 透视变换相关 ----------

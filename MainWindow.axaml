@@ -175,6 +175,17 @@
         <Style Selector="Button.menu-btn:pressed">
             <Setter Property="Background" Value="{DynamicResource ThemePressedBackground}"/>
         </Style>
+        <Style Selector="Button.more-menu-item">
+            <Setter Property="Padding" Value="22,16"/>
+            <Setter Property="MinHeight" Value="56"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="TextBlock.more-menu-text">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
         <Style Selector="Button.tab-btn">
             <Setter Property="FontFamily" Value="avares://ShowWrite/font/HarmonyOS_Sans_SC_Medium.ttf#HarmonyOS Sans SC"/>
             <Setter Property="Background" Value="Transparent"/>
@@ -197,6 +208,62 @@
         </Style>
         <Style Selector="Button.tab-btn.active:pointerover">
             <Setter Property="Background" Value="{DynamicResource ThemePrimaryHover}"/>
+        </Style>
+
+        <!-- 摄像头切换子菜单 -->
+        <Style Selector="Button.camera-float-item">
+            <Setter Property="Background" Value="{DynamicResource ThemeSurfaceVariant}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="12,10"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="MinHeight" Value="76"/>
+        </Style>
+        <Style Selector="Button.camera-float-item:pointerover">
+            <Setter Property="Background" Value="{DynamicResource ThemePressedBackground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemePrimary}"/>
+        </Style>
+        <Style Selector="Button.camera-float-item:pressed">
+            <Setter Property="Background" Value="{DynamicResource ThemePressedBackground}"/>
+        </Style>
+        <Style Selector="Button.camera-float-footer">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="Button.camera-float-footer:pointerover">
+            <Setter Property="Background" Value="{DynamicResource ThemeHoverBackground}"/>
+        </Style>
+        <Style Selector="Button.camera-float-footer:pressed">
+            <Setter Property="Background" Value="{DynamicResource ThemePressedBackground}"/>
+        </Style>
+        <Style Selector="Button.camera-float-close">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="6"/>
+            <Setter Property="CornerRadius" Value="18"/>
+            <Setter Property="Width" Value="36"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.camera-float-close:pointerover">
+            <Setter Property="Background" Value="{DynamicResource ThemeHoverBackground}"/>
         </Style>
     </Window.Styles>
 
@@ -528,7 +595,9 @@
                             CornerRadius="8"
                             Padding="20,12">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <ProgressBar IsIndeterminate="True"
+                            <!-- 不写死 IsIndeterminate=True：隐藏的 ProgressBar 动画时钟仍会持续跑，
+                                 每帧触发重绘，空闲时也会占满渲染/UI 线程。只在遮罩显示时才让它动。 -->
+                            <ProgressBar IsIndeterminate="{Binding #ImportingOverlay.IsVisible}"
                                          Width="120"
                                          Height="6"
                                          HorizontalAlignment="Center"/>
@@ -709,17 +778,208 @@
         <Popup x:Name="MoreMenuPopup"
                Placement="Top"
                IsLightDismissEnabled="True"
-               IsOpen="False">
-            <Border Background="{DynamicResource ThemeSurface}" CornerRadius="8" Padding="4" BorderBrush="{DynamicResource ThemeSurfaceVariant}" BorderThickness="1">
-                <StackPanel HorizontalAlignment="Stretch">
-                    <Button Content="切换摄像头" Click="SwitchCamera_Click" Classes="menu-btn" Foreground="{DynamicResource ThemeTextPrimary}" Padding="20,12"/>
-                    <Button Content="梯形校正" Click="KeystoneCorrection_Click" Classes="menu-btn" Foreground="{DynamicResource ThemeTextPrimary}" Padding="20,12"/>
-                    <Button Content="清除矫正" Click="ClearKeystone_Click" Classes="menu-btn" Foreground="{DynamicResource ThemeTextPrimary}" Padding="20,12"/>
-					<Button Content="闪记" Click="OpenRandomNoteWindow_Click" Classes="menu-btn" Foreground="{DynamicResource ThemeTextPrimary}" Padding="20,12"/>
-					<Button Content="设置" Click="OpenSettings_Click" Classes="menu-btn" Foreground="{DynamicResource ThemeTextPrimary}" Padding="20,12"/>
-                    <Button Content="退出" Click="Exit_Click" Classes="menu-btn" Foreground="{DynamicResource ThemeTextPrimary}" Padding="20,12"/>
-                </StackPanel>
-            </Border>
+               IsOpen="False"
+               VerticalOffset="-8">
+            <Grid ColumnDefinitions="Auto,Auto">
+                <Border Grid.Column="0"
+                        Background="{DynamicResource ThemeSurface}"
+                        CornerRadius="8"
+                        BorderBrush="{DynamicResource ThemeSurfaceVariant}"
+                        BorderThickness="1"
+                        ClipToBounds="True"
+                        Margin="8,0,0,0">
+                    <StackPanel Margin="4" Width="240" HorizontalAlignment="Stretch">
+                        <Button x:Name="SwitchCameraBtn"
+                                Click="SwitchCamera_Click"
+                                Classes="menu-btn more-menu-item"
+                                Foreground="{DynamicResource ThemeTextPrimary}">
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                <local:SvgIcon IconName="camera"
+                                               IconBrush="{DynamicResource ThemeTextPrimary}"
+                                               Width="20"
+                                               Height="20"
+                                               Margin="0,0,12,0"
+                                               VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1"
+                                           Text="切换摄像头"
+                                           Classes="more-menu-text"/>
+                                <local:SvgIcon Grid.Column="2"
+                                               IconName="chevron-right"
+                                               IconBrush="{DynamicResource ThemeTextSecondary}"
+                                               Width="16"
+                                               Height="16"
+                                               Margin="12,0,0,0"
+                                               VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+                        <Button Click="KeystoneCorrection_Click"
+                                Classes="menu-btn more-menu-item"
+                                Foreground="{DynamicResource ThemeTextPrimary}">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <local:SvgIcon IconName="crop"
+                                               IconBrush="{DynamicResource ThemeTextPrimary}"
+                                               Width="20"
+                                               Height="20"
+                                               Margin="0,0,12,0"
+                                               VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1"
+                                           Text="梯形校正"
+                                           Classes="more-menu-text"/>
+                            </Grid>
+                        </Button>
+                        <Button Click="ClearKeystone_Click"
+                                Classes="menu-btn more-menu-item"
+                                Foreground="{DynamicResource ThemeTextPrimary}">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <local:SvgIcon IconName="refresh"
+                                               IconBrush="{DynamicResource ThemeTextPrimary}"
+                                               Width="20"
+                                               Height="20"
+                                               Margin="0,0,12,0"
+                                               VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1"
+                                           Text="清除矫正"
+                                           Classes="more-menu-text"/>
+                            </Grid>
+                        </Button>
+                        <Button Click="OpenRandomNoteWindow_Click"
+                                Classes="menu-btn more-menu-item"
+                                Foreground="{DynamicResource ThemeTextPrimary}">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <local:SvgIcon IconName="notebook"
+                                               IconBrush="{DynamicResource ThemeTextPrimary}"
+                                               Width="20"
+                                               Height="20"
+                                               Margin="0,0,12,0"
+                                               VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1"
+                                           Text="闪记"
+                                           Classes="more-menu-text"/>
+                            </Grid>
+                        </Button>
+                        <Button Click="OpenSettings_Click"
+                                Classes="menu-btn more-menu-item"
+                                Foreground="{DynamicResource ThemeTextPrimary}">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <local:SvgIcon IconName="settings"
+                                               IconBrush="{DynamicResource ThemeTextPrimary}"
+                                               Width="20"
+                                               Height="20"
+                                               Margin="0,0,12,0"
+                                               VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1"
+                                           Text="设置"
+                                           Classes="more-menu-text"/>
+                            </Grid>
+                        </Button>
+                        <Button Click="Exit_Click"
+                                Classes="menu-btn more-menu-item"
+                                Foreground="{DynamicResource ThemeTextPrimary}">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <local:SvgIcon IconName="logout"
+                                               IconBrush="{DynamicResource ThemeTextPrimary}"
+                                               Width="20"
+                                               Height="20"
+                                               Margin="0,0,12,0"
+                                               VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1"
+                                           Text="退出"
+                                           Classes="more-menu-text"/>
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+                </Border>
+
+                <!-- 摄像头悬浮窗：独立面板，与更多菜单之间留出间距 -->
+                <Border x:Name="CameraSubmenuPanel"
+                        Grid.Column="1"
+                        Width="260"
+                        MinHeight="230"
+                        MaxHeight="400"
+                        IsVisible="False"
+                        Background="{DynamicResource ThemeSurface}"
+                        BorderBrush="{DynamicResource ThemeSurfaceVariant}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        ClipToBounds="True"
+                        Margin="8,0,0,0">
+                        <Grid RowDefinitions="44,*,Auto">
+                            <Border Grid.Row="0"
+                                    BorderBrush="{DynamicResource ThemeBorder}"
+                                    BorderThickness="0,0,0,1">
+                                <Grid ColumnDefinitions="36,*,36" Margin="6,0">
+                                    <TextBlock x:Name="CameraFloatTitle"
+                                               Grid.Column="1"
+                                               Text="单击以切换摄像头"
+                                               FontSize="14"
+                                               FontWeight="Bold"
+                                               Foreground="{DynamicResource ThemeTextPrimary}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <Button x:Name="CameraFloatCloseBtn"
+                                            Grid.Column="2"
+                                            Classes="camera-float-close"
+                                            Click="CameraFloatClose_Click">
+                                        <local:SvgIcon IconName="close"
+                                                       IconBrush="{DynamicResource ThemeTextPrimary}"
+                                                       Width="18"
+                                                       Height="18"/>
+                                    </Button>
+                                </Grid>
+                            </Border>
+
+                            <Grid Grid.Row="1">
+                                <ScrollViewer x:Name="CameraFloatScroll"
+                                              Margin="8,8,8,8"
+                                              MinHeight="90"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel x:Name="CameraFloatList" Spacing="8"/>
+                                </ScrollViewer>
+                                <TextBlock x:Name="CameraFloatEmptyText"
+                                           Text="未检测到摄像头&#10;请点击下方“刷新”重新扫描"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource ThemeTextSecondary}"
+                                           TextAlignment="Center"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           LineHeight="18"
+                                           IsVisible="False"/>
+                            </Grid>
+
+                            <Border Grid.Row="2"
+                                    BorderBrush="{DynamicResource ThemeBorder}"
+                                    BorderThickness="0,1,0,0">
+                                <Grid ColumnDefinitions="*,1,*">
+                                    <Button x:Name="CameraFloatRefreshBtn"
+                                            Grid.Column="0"
+                                            Classes="camera-float-footer"
+                                            Click="CameraFloatRefresh_Click">
+                                        <TextBlock Text="刷新"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource ThemeTextPrimary}"
+                                                   VerticalAlignment="Center"/>
+                                    </Button>
+                                    <Border Grid.Column="1"
+                                            Background="{DynamicResource ThemeBorder}"
+                                            Width="1"/>
+                                    <Button x:Name="CameraFloatDefaultBtn"
+                                            Grid.Column="2"
+                                            Classes="camera-float-footer"
+                                            Click="CameraFloatDefault_Click">
+                                        <TextBlock Text="设为默认"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource ThemeTextPrimary}"
+                                                   VerticalAlignment="Center"/>
+                                    </Button>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Border>
+            </Grid>
         </Popup>
 
         <Border x:Name="PagePanel"
@@ -788,7 +1048,7 @@
                             CornerRadius="8"
                             Padding="20,12">
                         <StackPanel Orientation="Vertical" Spacing="8">
-                            <ProgressBar IsIndeterminate="True"
+                            <ProgressBar IsIndeterminate="{Binding #PageImportingOverlay.IsVisible}"
                                          Width="120"
                                          Height="6"
                                          HorizontalAlignment="Center"/>

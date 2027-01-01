@@ -829,19 +829,11 @@ namespace ShowWrite
 
             float GetWidth(int i) => hasWidths ? stroke.PointWidths![i] : stroke.Size;
 
-            // 先做一次包围盒快速排除：离橡皮很远的笔画不必逐段求交（整屏几十笔时很省）。
-            float minX = float.MaxValue, minY = float.MaxValue;
-            float maxX = float.MinValue, maxY = float.MinValue;
-            float maxWidth = 0f;
-            for (int i = 0; i < videoPoints.Count; i++)
+            // 用笔画缓存好的包围盒快速排除：离橡皮很远的笔画不必逐段求交
+            // （整屏几十笔、每笔上百点时，每次橡皮移动都能省掉大量遍历）。
+            if (!stroke.TryGetBounds(out float minX, out float minY, out float maxX, out float maxY, out float maxWidth))
             {
-                var p = videoPoints[i];
-                if (p.X < minX) minX = p.X;
-                if (p.X > maxX) maxX = p.X;
-                if (p.Y < minY) minY = p.Y;
-                if (p.Y > maxY) maxY = p.Y;
-                float w = GetWidth(i);
-                if (w > maxWidth) maxWidth = w;
+                return new List<InkStroke> { stroke };
             }
 
             // 笔画半径约 width/2，向外扩一个最大宽度即可保证不漏擦。
@@ -1159,19 +1151,15 @@ namespace ShowWrite
             }
             else
             {
-                // 擦除期间按固定间隔重建缓存；节流间隔内的帧直接复用上一张显示位图，
-                // 不再每帧清空并重贴整屏内容。
+                // 擦除预览直接画到显示位图，不再每次先重建全屏 _inkCache 再整张搬运：
+                // 省掉一次全屏 clear + 一次全屏 cache 重绘/拷贝。擦除结束后再统一重建缓存。
                 var now = DateTime.UtcNow;
-                bool needEraseRebuild = contentFrame
-                    || _inkCache == null
-                    || _inkCache.Width != pixelWidth
-                    || _inkCache.Height != pixelHeight
+                bool needEraseRender = contentFrame
                     || (_erasePreviewDirty &&
                         (now - _lastEraseRebuildUtc).TotalMilliseconds >= EraseRebuildIntervalMs);
 
-                if (needEraseRebuild)
+                if (needEraseRender)
                 {
-                    RebuildInkCache(_tempStrokes!, effZoom, effOffset, pixelWidth, pixelHeight, renderScaling);
                     _lastEraseRebuildUtc = now;
                     _erasePreviewDirty = false;
                     contentFrame = true;
@@ -1209,7 +1197,14 @@ namespace ShowWrite
                         canvas.DrawBitmap(_whiteboardBackgroundBitmap, destRect);
                     }
 
-                    BlitInkCache(canvas, effZoom, effOffset);
+                    if (isErasing)
+                    {
+                        RenderStrokes(canvas, _tempStrokes!, (float)effZoom, effOffset.X, effOffset.Y, renderScaling);
+                    }
+                    else
+                    {
+                        BlitInkCache(canvas, effZoom, effOffset);
+                    }
                     canvas.Restore();
                 }
 
@@ -1741,5 +1736,61 @@ namespace ShowWrite
         public bool IsEraser { get; set; }
         public float Size { get; set; }
         public SKColor Color { get; set; }
+
+        private List<SKPoint>? _boundsPoints;
+        private List<float>? _boundsWidths;
+        private float _boundsSize;
+        private float _minX, _minY, _maxX, _maxY, _maxWidth;
+        private bool _hasBounds;
+
+        /// <summary>带缓存的笔画包围盒；点/宽度列表或 Size 变化时自动重算。</summary>
+        public bool TryGetBounds(out float minX, out float minY, out float maxX, out float maxY, out float maxWidth)
+        {
+            var points = VideoPoints;
+            if (points == null || points.Count == 0)
+            {
+                minX = minY = maxX = maxY = maxWidth = 0;
+                return false;
+            }
+
+            if (!_hasBounds ||
+                !ReferenceEquals(_boundsPoints, points) ||
+                !ReferenceEquals(_boundsWidths, PointWidths) ||
+                _boundsSize != Size)
+            {
+                float minXv = float.MaxValue, minYv = float.MaxValue;
+                float maxXv = float.MinValue, maxYv = float.MinValue;
+                float maxWv = 0f;
+                bool hasWidths = PointWidths != null && PointWidths.Count == points.Count;
+
+                for (int i = 0; i < points.Count; i++)
+                {
+                    var p = points[i];
+                    if (p.X < minXv) minXv = p.X;
+                    if (p.X > maxXv) maxXv = p.X;
+                    if (p.Y < minYv) minYv = p.Y;
+                    if (p.Y > maxYv) maxYv = p.Y;
+                    float w = hasWidths ? PointWidths![i] : Size;
+                    if (w > maxWv) maxWv = w;
+                }
+
+                _minX = minXv;
+                _minY = minYv;
+                _maxX = maxXv;
+                _maxY = maxYv;
+                _maxWidth = maxWv;
+                _boundsPoints = points;
+                _boundsWidths = PointWidths;
+                _boundsSize = Size;
+                _hasBounds = true;
+            }
+
+            minX = _minX;
+            minY = _minY;
+            maxX = _maxX;
+            maxY = _maxY;
+            maxWidth = _maxWidth;
+            return true;
+        }
     }
 }

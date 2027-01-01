@@ -1,16 +1,22 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
+using FluentAvalonia.UI.Controls;
+using FluentAvalonia.UI.Windowing;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace ShowWrite
 {
-    public partial class SettingsWindow : Window
+    public partial class SettingsWindow : FAAppWindow
     {
         private StackPanel? _generalPage;
         private StackPanel? _appearancePage;
@@ -24,26 +30,46 @@ namespace ShowWrite
         private NumericUpDown? _speedThresholdFastInput;
         private NumericUpDown? _speedThresholdSlowInput;
         private NumericUpDown? _ratioChangeCoefficientInput;
-        private CheckBox? _enablePalmEraserInput;
+        private ToggleSwitch? _enablePalmEraserInput;
         private NumericUpDown? _palmEraserThresholdInput;
         private TextBlock? _uuidText;
         private ComboBox? _themeComboBox;
         private ComboBox? _defaultCameraComboBox;
-        private CheckBox? _showPipButtonInput;
-        private CheckBox? _cameraKeepAliveInput;
-        private CheckBox? _showPhotoScrollbarInput;
+        private ToggleSwitch? _showPipButtonInput;
+        private ToggleSwitch? _cameraKeepAliveInput;
+        private ToggleSwitch? _showPhotoScrollbarInput;
         private NumericUpDown? _pdfImportDpiInput;
         private TextBox? _bootImageApiInput;
         private TextBlock? _bootLocalVersionText;
         private TextBlock? _bootStatusText;
-        private SplitView? _settingsSplitView;
+        private TextBlock? _machineHostText;
+        private TextBlock? _machineSystemText;
+        private TextBlock? _machineArchitectureText;
+        private TextBlock? _machineProcessorText;
+        private TextBlock? _machineVersionText;
+        private TextBlock? _machineAppDirText;
+        private TextBlock? _machineDataDirText;
+        private TextBlock? _aboutCopyHint;
+        private Border? _settingsContentHost;
+        private ScrollViewer? _pagesScrollViewer;
+        private StickyScrollViewer? _aboutScrollViewer;
+        private FANavigationView? _navigationView;
+        private Button? _backButton;
+        private readonly Stack<string> _navigationHistory = new();
+        private string? _currentPageTag;
+        private bool _isLoadingSettings = true;
         private List<int> _availableCameras = new();
         private TextBlock? _imageAssocStatus;
         private TextBlock? _pdfAssocStatus;
 
+        // 设置页顶栏搜索与页面标题
+        private AutoCompleteBox? _settingsSearchBox;
+        private TextBlock? _settingsPageTitle;
+        private readonly Dictionary<string, string> _searchPageMap = new();
+
         private readonly CameraService? _cameraService;
 
-        private CheckBox? _enableOcrDirectoryInput;
+        private ToggleSwitch? _enableOcrDirectoryInput;
         private StackPanel? _ocrModelListPanel;
         private Button? _ocrRedownloadBtn;
         private ProgressBar? _ocrDownloadProgress;
@@ -59,7 +85,7 @@ namespace ShowWrite
         private Button? _modelSetMobileDownload;
         private Button? _modelSetServerDownload;
         private Button? _modelSetHybridDownload;
-        private StackPanel? _customModelPanel;
+        private Border? _customModelPanel;
         private TextBox? _customDetInput;
         private TextBox? _customRecInput;
         private TextBox? _customDictInput;
@@ -67,8 +93,10 @@ namespace ShowWrite
         public SettingsWindow()
         {
             InitializeComponent();
-            WindowTransitions.Disable(this);
-            WindowTransitions.HideUntilFirstFrame(this);
+
+            // 使用 FluentAvalonia 的自定义标题栏，结构与 SecRandom 的顶部栏一致。
+            TitleBar.Height = 48;
+            TitleBar.ExtendsContentIntoTitleBar = true;
 
             RequestedThemeVariant = ThemeManager.CurrentTheme == ThemeType.Dark
                 ? ThemeVariant.Dark
@@ -86,23 +114,37 @@ namespace ShowWrite
             _speedThresholdFastInput = this.FindControl<NumericUpDown>("SpeedThresholdFastInput");
             _speedThresholdSlowInput = this.FindControl<NumericUpDown>("SpeedThresholdSlowInput");
             _ratioChangeCoefficientInput = this.FindControl<NumericUpDown>("RatioChangeCoefficientInput");
-            _enablePalmEraserInput = this.FindControl<CheckBox>("EnablePalmEraserInput");
+            _enablePalmEraserInput = this.FindControl<ToggleSwitch>("EnablePalmEraserInput");
             _palmEraserThresholdInput = this.FindControl<NumericUpDown>("PalmEraserThresholdInput");
             _uuidText = this.FindControl<TextBlock>("UuidText");
             _themeComboBox = this.FindControl<ComboBox>("ThemeComboBox");
             _defaultCameraComboBox = this.FindControl<ComboBox>("DefaultCameraComboBox");
-            _showPipButtonInput = this.FindControl<CheckBox>("ShowPipButtonInput");
-            _cameraKeepAliveInput = this.FindControl<CheckBox>("CameraKeepAliveInput");
-            _showPhotoScrollbarInput = this.FindControl<CheckBox>("ShowPhotoScrollbarInput");
+            _showPipButtonInput = this.FindControl<ToggleSwitch>("ShowPipButtonInput");
+            _cameraKeepAliveInput = this.FindControl<ToggleSwitch>("CameraKeepAliveInput");
+            _showPhotoScrollbarInput = this.FindControl<ToggleSwitch>("ShowPhotoScrollbarInput");
             _pdfImportDpiInput = this.FindControl<NumericUpDown>("PdfImportDpiInput");
             _bootImageApiInput = this.FindControl<TextBox>("BootImageApiInput");
             _bootLocalVersionText = this.FindControl<TextBlock>("BootLocalVersionText");
             _bootStatusText = this.FindControl<TextBlock>("BootStatusText");
-            _settingsSplitView = this.FindControl<SplitView>("SettingsSplitView");
+            _machineHostText = this.FindControl<TextBlock>("MachineHostText");
+            _machineSystemText = this.FindControl<TextBlock>("MachineSystemText");
+            _machineArchitectureText = this.FindControl<TextBlock>("MachineArchitectureText");
+            _machineProcessorText = this.FindControl<TextBlock>("MachineProcessorText");
+            _machineVersionText = this.FindControl<TextBlock>("MachineVersionText");
+            _machineAppDirText = this.FindControl<TextBlock>("MachineAppDirText");
+            _machineDataDirText = this.FindControl<TextBlock>("MachineDataDirText");
+            _aboutCopyHint = this.FindControl<TextBlock>("AboutCopyHint");
+            _settingsContentHost = this.FindControl<Border>("SettingsContentHost");
+            _pagesScrollViewer = this.FindControl<ScrollViewer>("PagesScrollViewer");
+            _aboutScrollViewer = this.FindControl<StickyScrollViewer>("AboutScrollViewer");
+            _navigationView = this.FindControl<FANavigationView>("NavigationView");
+            _backButton = this.FindControl<Button>("BackButton");
             _imageAssocStatus = this.FindControl<TextBlock>("ImageAssocStatus");
             _pdfAssocStatus = this.FindControl<TextBlock>("PdfAssocStatus");
+            _settingsSearchBox = this.FindControl<AutoCompleteBox>("SettingsSearchBox");
+            _settingsPageTitle = this.FindControl<TextBlock>("SettingsPageTitle");
 
-            _enableOcrDirectoryInput = this.FindControl<CheckBox>("EnableOcrDirectoryInput");
+            _enableOcrDirectoryInput = this.FindControl<ToggleSwitch>("EnableOcrDirectoryInput");
             _ocrModelListPanel = this.FindControl<StackPanel>("OcrModelListPanel");
             _ocrRedownloadBtn = this.FindControl<Button>("OcrRedownloadBtn");
             _ocrDownloadProgress = this.FindControl<ProgressBar>("OcrDownloadProgress");
@@ -118,11 +160,12 @@ namespace ShowWrite
             _modelSetMobileDownload = this.FindControl<Button>("ModelSetMobileDownload");
             _modelSetServerDownload = this.FindControl<Button>("ModelSetServerDownload");
             _modelSetHybridDownload = this.FindControl<Button>("ModelSetHybridDownload");
-            _customModelPanel = this.FindControl<StackPanel>("CustomModelPanel");
+            _customModelPanel = this.FindControl<Border>("CustomModelPanel");
             _customDetInput = this.FindControl<TextBox>("CustomDetInput");
             _customRecInput = this.FindControl<TextBox>("CustomRecInput");
             _customDictInput = this.FindControl<TextBox>("CustomDictInput");
 
+            InitializeSettingsSearch();
             LoadPenSettings();
             LoadThemeSettings();
             LoadGeneralSettings();
@@ -130,6 +173,8 @@ namespace ShowWrite
             LoadOcrSettings();
             RefreshOcrStatus();
             RefreshFileAssociationStatus();
+            _isLoadingSettings = false;
+            NavigateToPage("general");
         }
 
         public SettingsWindow(CameraService cameraService) : this()
@@ -137,23 +182,52 @@ namespace ShowWrite
             _cameraService = cameraService;
         }
 
-        private void TogglePane_Click(object? sender, RoutedEventArgs e)
+        private void BackButton_Click(object? sender, RoutedEventArgs e)
         {
-            if (_settingsSplitView != null)
+            if (_navigationHistory.Count == 0) return;
+
+            var tag = _navigationHistory.Pop();
+            _currentPageTag = tag;
+
+            var item = FindNavigationItem(tag);
+            if (item != null && _navigationView != null)
             {
-                _settingsSplitView.IsPaneOpen = !_settingsSplitView.IsPaneOpen;
+                _navigationView.SelectedItem = item;
+            }
+
+            ApplyPage(tag);
+            UpdateBackButtonVisibility();
+        }
+
+        private void NavigationView_SelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e)
+        {
+            if (_isLoadingSettings) return;
+            if (_navigationView?.SelectedItem is not FANavigationViewItem selectedItem) return;
+
+            var tag = selectedItem.Tag?.ToString();
+            if (string.IsNullOrEmpty(tag)) return;
+
+            if (!string.IsNullOrEmpty(_currentPageTag) && _currentPageTag != tag)
+            {
+                _navigationHistory.Push(_currentPageTag);
+            }
+
+            _currentPageTag = tag;
+            ApplyPage(tag);
+            UpdateBackButtonVisibility();
+        }
+
+        private void UpdateBackButtonVisibility()
+        {
+            if (_backButton != null)
+            {
+                _backButton.IsVisible = _navigationHistory.Count > 0;
             }
         }
 
-        private void NavListBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+        /// <summary>切换设置页面，并同步顶栏页面标题。</summary>
+        private void ApplyPage(string? tag)
         {
-            if (NavListBox == null) return;
-
-            var selectedItem = NavListBox.SelectedItem as ListBoxItem;
-            if (selectedItem == null) return;
-
-            var tag = selectedItem.Tag?.ToString();
-
             if (_generalPage != null) _generalPage.IsVisible = tag == "general";
             if (_appearancePage != null) _appearancePage.IsVisible = tag == "appearance";
             if (_penPage != null) _penPage.IsVisible = tag == "pen";
@@ -163,6 +237,138 @@ namespace ShowWrite
                 if (tag == "ocr") RefreshOcrStatus();
             }
             if (_aboutPage != null) _aboutPage.IsVisible = tag == "about";
+
+            bool isAbout = tag == "about";
+            if (_pagesScrollViewer != null) _pagesScrollViewer.IsVisible = !isAbout;
+            if (_aboutScrollViewer != null) _aboutScrollViewer.IsVisible = isAbout;
+            if (_settingsContentHost != null)
+            {
+                _settingsContentHost.Padding = isAbout
+                    ? new Thickness(0)
+                    : new Thickness(28, 20, 28, 20);
+            }
+
+            if (_settingsPageTitle != null)
+            {
+                _settingsPageTitle.IsVisible = !isAbout;
+                _settingsPageTitle.Text = tag switch
+                {
+                    "general" => "常规",
+                    "appearance" => "外观",
+                    "pen" => "笔锋",
+                    "ocr" => "OCR 模型管理",
+                    "about" => "关于ShowWrite",
+                    _ => "设置",
+                };
+            }
+        }
+
+        /// <summary>搜索框条目与页面映射（仿 SecRandom 设置页的页面/设置项搜索）。</summary>
+        private void InitializeSettingsSearch()
+        {
+            if (_settingsSearchBox == null) return;
+
+            var entries = new (string Label, string Tag)[]
+            {
+                ("常规", "general"),
+                ("默认摄像头", "general"),
+                ("显示板中板按钮", "general"),
+                ("摄像头保活", "general"),
+                ("PDF导入分辨率", "general"),
+                ("文件打开方式", "general"),
+                ("外观", "appearance"),
+                ("主题", "appearance"),
+                ("显示照片栏滚动条", "appearance"),
+                ("启动图", "appearance"),
+                ("笔锋", "pen"),
+                ("笔锋设置", "pen"),
+                ("手掌擦设置", "pen"),
+                ("OCR", "ocr"),
+                ("OCR 模型管理", "ocr"),
+                ("OCR 识别目录", "ocr"),
+                ("关于ShowWrite", "about"),
+                ("系统信息", "about"),
+            };
+
+            _searchPageMap.Clear();
+            var labels = new List<string>();
+            foreach (var (label, tag) in entries)
+            {
+                if (_searchPageMap.TryAdd(label, tag))
+                {
+                    labels.Add(label);
+                }
+            }
+
+            _settingsSearchBox.ItemsSource = labels;
+        }
+
+        private FANavigationViewItem? FindNavigationItem(string tag)
+        {
+            if (_navigationView == null) return null;
+
+            foreach (var item in _navigationView.MenuItems)
+            {
+                if (item is FANavigationViewItem navItem && navItem.Tag?.ToString() == tag)
+                    return navItem;
+            }
+
+            foreach (var item in _navigationView.FooterMenuItems)
+            {
+                if (item is FANavigationViewItem navItem && navItem.Tag?.ToString() == tag)
+                    return navItem;
+            }
+
+            return null;
+        }
+
+        private void NavigateToPage(string tag)
+        {
+            if (!string.IsNullOrEmpty(_currentPageTag) && _currentPageTag != tag)
+            {
+                _navigationHistory.Push(_currentPageTag);
+            }
+
+            _currentPageTag = tag;
+
+            var item = FindNavigationItem(tag);
+            if (item != null && _navigationView != null)
+            {
+                _navigationView.SelectedItem = item;
+            }
+
+            ApplyPage(tag);
+            UpdateBackButtonVisibility();
+        }
+
+        private void SettingsSearchBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+        {
+            if (_settingsSearchBox?.SelectedItem is not string label) return;
+            if (!_searchPageMap.TryGetValue(label, out var tag)) return;
+
+            NavigateToPage(tag);
+            _settingsSearchBox.SelectedItem = null;
+            _settingsSearchBox.Text = string.Empty;
+        }
+
+        private void SettingsSearchBox_KeyUp(object? sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter || _settingsSearchBox == null) return;
+
+            var text = _settingsSearchBox.Text?.Trim();
+            if (string.IsNullOrWhiteSpace(text)) return;
+
+            foreach (var (label, tag) in _searchPageMap)
+            {
+                if (label.Contains(text, StringComparison.OrdinalIgnoreCase))
+                {
+                    NavigateToPage(tag);
+                    _settingsSearchBox.Text = string.Empty;
+                    break;
+                }
+            }
+
+            e.Handled = true;
         }
 
         private void LoadPenSettings()
@@ -388,7 +594,41 @@ namespace ShowWrite
             if (sender is Button b) b.IsEnabled = true;
         }
 
-        private void SavePenSettings_Click(object? sender, RoutedEventArgs e)
+        private void AutoSave_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+        {
+            if (_isLoadingSettings) return;
+            SaveAllSettings(updateTheme: false);
+        }
+
+        private void AutoSave_IsCheckedChanged(object? sender, RoutedEventArgs e)
+        {
+            if (_isLoadingSettings) return;
+            SaveAllSettings(updateTheme: false);
+        }
+
+        private void AutoSave_ValueChanged(object? sender, NumericUpDownValueChangedEventArgs e)
+        {
+            if (_isLoadingSettings) return;
+            SaveAllSettings(updateTheme: false);
+        }
+
+        private void AutoSave_TextLostFocus(object? sender, RoutedEventArgs e)
+        {
+            if (_isLoadingSettings) return;
+            SaveAllSettings(updateTheme: false);
+        }
+
+        private void ThemeComboBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+        {
+            if (_isLoadingSettings) return;
+            SaveAllSettings(updateTheme: true);
+        }
+
+        /// <summary>
+        /// 自动保存当前设置。保存按钮已移除，所有控件变更后直接写入配置。
+        /// 只有主题切换时才重新应用应用级主题，避免普通控件变更触发全局重绘。
+        /// </summary>
+        private void SaveAllSettings(bool updateTheme)
         {
             var config = Config.Load();
             config.PenSettings ??= new PenSettings();
@@ -418,46 +658,42 @@ namespace ShowWrite
                 config.CurrentCameraIndex = _defaultCameraComboBox.SelectedIndex;
             }
 
-            if (_themeComboBox != null)
+            if (_themeComboBox?.SelectedItem is ComboBoxItem selectedItem)
             {
-                var selectedItem = _themeComboBox.SelectedItem as ComboBoxItem;
-                if (selectedItem != null)
-                {
-                    config.Theme = selectedItem.Tag?.ToString() ?? "Dark";
-
-                    ThemeType themeType = config.Theme switch
-                    {
-                        "Light" => ThemeType.Light,
-                        "LightMinimal" => ThemeType.LightMinimal,
-                        "NoBackground" => ThemeType.NoBackground,
-                        _ => ThemeType.Dark
-                    };
-
-                    ThemeManager.SetTheme(themeType);
-                    if (Avalonia.Application.Current != null)
-                    {
-                        ThemeManager.ApplyTheme(Avalonia.Application.Current, themeType);
-                    }
-                }
+                config.Theme = selectedItem.Tag?.ToString() ?? "Dark";
             }
 
             config.Save();
 
-            Close();
+            if (updateTheme)
+            {
+                ThemeType themeType = config.Theme switch
+                {
+                    "Light" => ThemeType.Light,
+                    "LightMinimal" => ThemeType.LightMinimal,
+                    "NoBackground" => ThemeType.NoBackground,
+                    _ => ThemeType.Dark
+                };
+
+                ThemeManager.SetTheme(themeType);
+                if (Avalonia.Application.Current != null)
+                {
+                    ThemeManager.ApplyTheme(Avalonia.Application.Current, themeType);
+                }
+
+                RequestedThemeVariant = themeType == ThemeType.Dark
+                    ? ThemeVariant.Dark
+                    : ThemeVariant.Light;
+            }
         }
 
-        private void ResetPenSettings_Click(object? sender, RoutedEventArgs e)
+        protected override void OnClosing(WindowClosingEventArgs e)
         {
-            var defaultSettings = new PenSettings();
-
-            if (_denominatorInput != null) _denominatorInput.Value = defaultSettings.Denominator;
-            if (_ratioMinInput != null) _ratioMinInput.Value = (decimal)defaultSettings.RatioMin;
-            if (_ratioMaxInput != null) _ratioMaxInput.Value = (decimal)defaultSettings.RatioMax;
-            if (_speedThresholdFastInput != null) _speedThresholdFastInput.Value = (decimal)defaultSettings.SpeedThresholdFast;
-            if (_speedThresholdSlowInput != null) _speedThresholdSlowInput.Value = (decimal)defaultSettings.SpeedThresholdSlow;
-            if (_ratioChangeCoefficientInput != null) _ratioChangeCoefficientInput.Value = (decimal)defaultSettings.RatioChangeCoefficient;
-            if (_enablePalmEraserInput != null) _enablePalmEraserInput.IsChecked = defaultSettings.EnablePalmEraser;
-            if (_palmEraserThresholdInput != null) _palmEraserThresholdInput.Value = (decimal)defaultSettings.PalmEraserThreshold;
+            if (!_isLoadingSettings)
+            {
+                SaveAllSettings(updateTheme: false);
+            }
+            base.OnClosing(e);
         }
 
         // ---------- OCR 模型管理 ----------
@@ -665,6 +901,24 @@ namespace ShowWrite
 
         private void LoadSystemInfo()
         {
+            if (_machineHostText != null)
+                _machineHostText.Text = Environment.MachineName;
+            if (_machineSystemText != null)
+                _machineSystemText.Text = RuntimeInformation.OSDescription;
+            if (_machineArchitectureText != null)
+                _machineArchitectureText.Text =
+                    $"{RuntimeInformation.OSArchitecture}（进程 {RuntimeInformation.ProcessArchitecture}）";
+            if (_machineProcessorText != null)
+                _machineProcessorText.Text = $"{Environment.ProcessorCount} 个";
+            if (_machineVersionText != null)
+                _machineVersionText.Text = "ShowWrite v2.4.0.0";
+            if (_machineAppDirText != null)
+                _machineAppDirText.Text = AppContext.BaseDirectory.TrimEnd(
+                    Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (_machineDataDirText != null)
+                _machineDataDirText.Text = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ShowWrite");
+
             var uuid = LicenseManager.Instance.CurrentUuid;
             if (_uuidText != null)
             {
@@ -677,6 +931,71 @@ namespace ShowWrite
                     _uuidText.Text = "正在生成...";
                     _ = TryGetUuidAsync();
                 }
+            }
+        }
+
+        /// <summary>打开关于页中的外部链接。</summary>
+        private void OpenLink_Click(object? sender, RoutedEventArgs e)
+        {
+            var url = sender switch
+            {
+                Button button => button.CommandParameter as string,
+                FASettingsExpanderItem item => item.CommandParameter as string,
+                _ => null,
+            };
+
+            if (string.IsNullOrWhiteSpace(url)) return;
+
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch
+            {
+            }
+        }
+
+        /// <summary>打开 OCR 模型存放目录。</summary>
+        private void OpenOcrModelsDir_Click(object? sender, RoutedEventArgs e)
+        {
+            var path = OcrService.ModelsRoot;
+            if (string.IsNullOrWhiteSpace(path)) return;
+
+            try
+            {
+                Directory.CreateDirectory(path);
+                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            }
+            catch
+            {
+            }
+        }
+
+        /// <summary>复制本机信息到剪贴板。</summary>
+        private async void CopyMachineInfo_Click(object? sender, RoutedEventArgs e)
+        {
+            var lines = new[]
+            {
+                $"程序版本: {_machineVersionText?.Text}",
+                $"计算机名: {_machineHostText?.Text}",
+                $"操作系统: {_machineSystemText?.Text}",
+                $"系统架构: {_machineArchitectureText?.Text}",
+                $"逻辑处理器: {_machineProcessorText?.Text}",
+                $"程序目录: {_machineAppDirText?.Text}",
+                $"数据目录: {_machineDataDirText?.Text}",
+            };
+
+            try
+            {
+                var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+                if (clipboard == null) return;
+
+                await clipboard.SetTextAsync(string.Join(Environment.NewLine, lines));
+                if (_aboutCopyHint != null) _aboutCopyHint.Text = "本机信息已复制到剪贴板";
+            }
+            catch
+            {
+                if (_aboutCopyHint != null) _aboutCopyHint.Text = "无法复制本机信息";
             }
         }
 

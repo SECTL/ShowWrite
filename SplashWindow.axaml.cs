@@ -12,7 +12,6 @@ namespace ShowWrite
         public SplashWindow()
         {
             InitializeComponent();
-            WindowTransitions.Disable(this);
             LoadSplashImage();
         }
 

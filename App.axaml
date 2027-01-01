@@ -1,10 +1,12 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:styling="clr-namespace:FluentAvalonia.Styling;assembly=FluentAvalonia"
              x:Class="ShowWrite.App"
              RequestedThemeVariant="Default">
 
     <Application.Styles>
-        <FluentTheme />
+        <styling:FluentAvaloniaTheme PreferSystemTheme="True"
+                                     TextVerticalAlignmentOverrideBehavior="Disabled" />
     </Application.Styles>
 	<TrayIcon.Icons>
 		<TrayIcons>

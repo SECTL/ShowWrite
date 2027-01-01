@@ -31,8 +31,6 @@ public partial class CameraSelectWindow : Avalonia.Controls.Window
     public CameraSelectWindow()
     {
         InitializeComponent();
-        WindowTransitions.Disable(this);
-        WindowTransitions.HideUntilFirstFrame(this);
         ApplyThemeVariant();
     }
 
@@ -102,28 +100,36 @@ public partial class CameraSelectWindow : Avalonia.Controls.Window
         cameraList.Children.Clear();
         ShowStatus("正在扫描摄像头...", showSpinner: true);
 
-        var scanned = await Task.Run(() =>
+        var result = await Task.Run(() =>
         {
+            var names = _cameraService?.GetCameraDeviceNames() ?? new Dictionary<int, string>();
             var cameras = new List<int>();
-            for (int i = 0; i < 10; i++)
+
+            // WMI 里没有任何摄像头类设备时，跳过多轮 MSMF/DSHOW 探测，
+            // 避免“正在扫描”长时间卡住且持续触发界面重绘。
+            if (names.Count > 0)
             {
-                try
+                for (int i = 0; i < 10; i++)
                 {
-                    using var test = new VideoCapture(i, VideoCaptureAPIs.MSMF);
-                    if (test.IsOpened())
-                        cameras.Add(i);
+                    try
+                    {
+                        using var test = CameraService.TryOpenCamera(i);
+                        if (test != null)
+                            cameras.Add(i);
+                    }
+                    catch { }
                 }
-                catch { }
             }
-            return cameras;
+
+            return (cameras, names);
         });
 
-        _availableCameras = scanned;
+        _availableCameras = result.cameras;
 
-        var deviceNames = _cameraService?.GetCameraDeviceNames() ?? new Dictionary<int, string>();
+        var deviceNames = result.names;
 
         var config = Config.Load();
-        config.AvailableCameraIndices = scanned;
+        config.AvailableCameraIndices = _availableCameras;
         config.AvailableCameraNames = deviceNames;
         config.LastScanTime = DateTime.Now;
         config.Save();

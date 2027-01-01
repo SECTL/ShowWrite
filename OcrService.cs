@@ -344,9 +344,15 @@ namespace ShowWrite
                 {
                     _ocr = new RapidOcr();
                     LogDebug($"[InitModels 前] 模型={Config.Load().Ocr.ModelSet} det={DetPath} cls={ClsPath} rec={RecPath} dict={DictPath}");
-                    _ocr.InitModels(detPath: DetPath, clsPath: ClsPath, recPath: RecPath, keysPath: DictPath);
+
+                    // 限制 ONNX Runtime 的并行线程数。默认会用满所有 CPU 核，
+                    // 在 4 核机器上推理时 UI 线程/渲染线程抢不到 CPU，整个界面会严重卡顿。
+                    // 2 个线程 + 下面的低优先级专用线程，给 UI 留下余量。
+                    using var sessionOptions = RapidOcr.GetDefaultSessionOptions(OcrThreadCount);
+                    _ocr.InitModels(DetPath, ClsPath, RecPath, DictPath, sessionOptions);
+
                     _initialized = true;
-                    LogDebug($"[InitModels 后] 成功加载引擎");
+                    LogDebug($"[InitModels 后] 成功加载引擎 (ORT线程={OcrThreadCount})");
                     return true;
                 }
                 catch (Exception ex)
@@ -360,15 +366,53 @@ namespace ShowWrite
             }
         }
 
-        /// <summary>异步初始化 OCR 引擎：把同步的 RapidOcr 构造+InitModels 加载下到线程池，
+        /// <summary>
+        /// ONNX Runtime 线程数。该值同时限制 inter/intra-op 并行度；低优先级专用 OCR 线程
+        /// 再加上这个上限，避免推理吃满所有 CPU 核导致界面卡顿。
+        /// </summary>
+        private static int OcrThreadCount => Math.Clamp(Environment.ProcessorCount / 2, 1, 2);
+
+        /// <summary>
+        /// 在独立的低优先级后台线程上执行 OCR 工作，不占用线程池，也不占用 UI 线程。
+        /// </summary>
+        private static Task<T> RunOnOcrThreadAsync<T>(Func<T> work, CancellationToken ct)
+        {
+            var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    ct.ThrowIfCancellationRequested();
+                    tcs.TrySetResult(work());
+                }
+                catch (OperationCanceledException)
+                {
+                    tcs.TrySetCanceled(ct);
+                }
+                catch (Exception ex)
+                {
+                    tcs.TrySetException(ex);
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "ShowWrite.OCR",
+                Priority = ThreadPriority.BelowNormal,
+            };
+
+            thread.Start();
+            return tcs.Task;
+        }
+
+        /// <summary>异步初始化 OCR 引擎：把同步的 RapidOcr 构造+InitModels 加载下到低优先级后台线程，
         /// 避免阻塞 UI 线程（否则摄像头预览靠 UI 线程 DispatcherTimer 驱动会失帧冻结）。</summary>
         public Task<(bool Ok, string Error)> TryInitializeAsync()
         {
-            return Task.Run(() =>
+            return RunOnOcrThreadAsync(() =>
             {
                 bool ok = TryInitialize(out var err);
                 return (ok, err);
-            });
+            }, CancellationToken.None);
         }
 
         /// <summary>
@@ -454,20 +498,25 @@ namespace ShowWrite
             lock (_initLock) { engine = _ocr; }
             if (engine == null) return result;
 
-            // 整段（图片解码+ORT推理+后处理）下到线程池：避免 SKBitmap.Decode 与推理同步占用 UI 线程，
-            // 导致摄像头预览的 DispatcherTimer 失帧、画面停住。
+            // 整段（图片解码+ORT推理+后处理）放到独立的低优先级后台线程：避免 SKBitmap.Decode
+            // 与推理占用 UI 线程；用同步 Detect 而不是 DetectAsync，是为了让推理真正运行在
+            // 这个低优先级线程上，而不是被 DetectAsync 再转回默认优先级的线程池。
             // 每次构造 options：根据当前模型集（v4-server vs v4-mobile）选正确的 LimitSideLen
             var options = BuildInferenceOptions();
-            return await Task.Run(async () =>
+            return await RunOnOcrThreadAsync(() =>
             {
                 using var bmp = SKBitmap.Decode(imagePath);
                 if (bmp == null) return result;
 
-                var progress = new Progress<(int Completed, int Total)>();
-                OcrResult? ocrResult = null;
+                OcrResult? ocrResult;
                 try
                 {
-                    ocrResult = await engine.DetectAsync(bmp, options, progress, ct);
+                    ocrResult = engine.Detect(bmp, options, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    // 取消必须继续向上抛，否则 UI 队列会以为这一张识别完了。
+                    throw;
                 }
                 catch (Exception ex)
                 {

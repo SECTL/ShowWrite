@@ -1,37 +1,148 @@
-<Window xmlns="https://github.com/avaloniaui"
+<faWindowing:FAAppWindow xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="500"
+        xmlns:local="clr-namespace:ShowWrite"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
+        xmlns:faWindowing="using:FluentAvalonia.UI.Windowing"
+        xmlns:system="clr-namespace:System;assembly=System.Runtime"
+        mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="680"
         x:Class="ShowWrite.SettingsWindow"
-        Title="设置"
-        Width="800" Height="500"
+        Title="设置 - ShowWrite"
+        Width="1000" Height="680"
         WindowStartupLocation="CenterOwner"
+        FontFamily="avares://ShowWrite/font/MiSans/#MiSans"
         Background="{DynamicResource ThemeBackground}"
-        CanResize="False"
-        MinWidth="600" MinHeight="400">
+        CanResize="True"
+        MinWidth="840" MinHeight="560">
 
-    <Window.Styles>
-        <!-- Hide navigation text when pane is collapsed -->
-        <Style Selector="ListBoxItem > StackPanel > TextBlock">
-            <Setter Property="IsVisible" Value="{Binding IsPaneOpen, ElementName=SettingsSplitView}"/>
+    <faWindowing:FAAppWindow.Resources>
+        <FontFamily x:Key="SettingsFontFamily">avares://ShowWrite/font/MiSans/#MiSans</FontFamily>
+        <FontFamily x:Key="ContentControlThemeFontFamily">avares://ShowWrite/font/MiSans/#MiSans</FontFamily>
+        <system:Double x:Key="FontSizeS">12.8</system:Double>
+        <system:Double x:Key="FontSizeM">14</system:Double>
+        <system:Double x:Key="FontSizeL">16</system:Double>
+        <system:Double x:Key="FontSizeXl">18</system:Double>
+        <system:Double x:Key="FontSize2Xl">20</system:Double>
+        <system:Double x:Key="FontSize3Xl">24</system:Double>
+        <system:Double x:Key="PageContainerWidth">960</system:Double>
+    </faWindowing:FAAppWindow.Resources>
+
+    <faWindowing:FAAppWindow.Styles>
+        <Style Selector="local|StickyScrollViewer">
+            <Setter Property="ClipToBounds" Value="True"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0" Height="{TemplateBinding CollapsedHeight}"/>
+                        <ContentPresenter x:Name="PART_Header"
+                                          Grid.Row="0"
+                                          Grid.RowSpan="2"
+                                          HorizontalAlignment="Stretch"
+                                          VerticalAlignment="Top"
+                                          Margin="{TemplateBinding HeaderMargin}"
+                                          Content="{TemplateBinding HeaderContent}"
+                                          ContentTemplate="{TemplateBinding HeaderTemplate}"/>
+                        <ScrollViewer x:Name="PART_MainScrollViewer"
+                                      Grid.Row="1"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <Grid x:Name="InnerGrid">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Height="{TemplateBinding SpaceAreaHeight}"/>
+                                <ContentPresenter Grid.Row="1"
+                                                  Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                            </Grid>
+                        </ScrollViewer>
+                    </Grid>
+                </ControlTemplate>
+            </Setter>
         </Style>
-        <Style Selector="ListBoxItem.nav-item">
+        <Style Selector="local|SvgIcon">
+            <Setter Property="IconBrush" Value="{DynamicResource ThemeIconColor}"/>
+        </Style>
+        <Style Selector="Button.nav-back">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="12,10"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Width" Value="48"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}"/>
             <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.nav-back:pointerover">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+        </Style>
+        <Style Selector="AutoCompleteBox.settings-search">
+            <Setter Property="Background" Value="{DynamicResource ThemeSurfaceVariant}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="FontSize" Value="13"/>
+        </Style>
+        <Style Selector="TextBlock.page-title">
+            <Setter Property="FontSize" Value="28"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
+            <Setter Property="Margin" Value="0,0,0,16"/>
+        </Style>
+        <Style Selector="Border.setting-card">
+            <Setter Property="Background" Value="{DynamicResource ThemeSurface}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeSurfaceVariant}"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="Margin" Value="4,2"/>
+            <Setter Property="Padding" Value="16,12"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
         </Style>
-        <Style Selector="ListBoxItem.nav-item:pointerover">
-            <Setter Property="Background" Value="{DynamicResource ThemeHoverBackground}"/>
+        <Style Selector="StackPanel.setting-section-header">
+            <Setter Property="Orientation" Value="Horizontal"/>
+            <Setter Property="Spacing" Value="8"/>
+            <Setter Property="Margin" Value="0,10,0,2"/>
         </Style>
-        <Style Selector="ListBoxItem.nav-item:selected">
-            <Setter Property="Background" Value="{DynamicResource ThemePrimary}"/>
+        <Style Selector="local|SvgIcon.setting-section-icon">
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="IconBrush" Value="{DynamicResource ThemeTextSecondary}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
-        <Style Selector="ListBoxItem.nav-item:selected TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource ThemeTextOnPrimary}"/>
+        <Style Selector="local|SvgIcon.setting-row-icon">
+            <Setter Property="Width" Value="20"/>
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="IconBrush" Value="{DynamicResource ThemeTextSecondary}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="TextBlock.setting-row-title">
+            <Setter Property="FontSize" Value="{StaticResource FontSizeM}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="TextBlock.setting-section-title">
+            <Setter Property="FontSize" Value="{StaticResource FontSizeM}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTextSecondary}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="TextBlock.setting-row-desc">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTextTertiary}"/>
+            <Setter Property="Margin" Value="0,2,0,0"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style Selector="ToggleSwitch">
+            <Setter Property="OnContent" Value=""/>
+            <Setter Property="OffContent" Value=""/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
         </Style>
         <Style Selector="NumericUpDown.setting-input">
             <Setter Property="Background" Value="{DynamicResource ThemeSurfaceVariant}"/>
@@ -42,36 +153,44 @@
             <Setter Property="Padding" Value="8,4"/>
             <Setter Property="Width" Value="120"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
         </Style>
         <Style Selector="TextBlock.setting-label">
             <Setter Property="Foreground" Value="{DynamicResource ThemeTextSecondary}"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeM}"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
         <Style Selector="TextBlock.setting-title">
             <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Margin" Value="0,0,0,16"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeL}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+        </Style>
+        <Style Selector="TextBlock">
+            <Setter Property="FontFeatures" Value="+tnum"/>
+        </Style>
+        <Style Selector="TextBox">
+            <Setter Property="FontFeatures" Value="+tnum"/>
         </Style>
         <Style Selector="Button.save-btn">
             <Setter Property="Background" Value="{DynamicResource ThemePrimary}"/>
-            <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
-            <Setter Property="Padding" Value="24,10"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Padding" Value="20,9"/>
             <Setter Property="CornerRadius" Value="6"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
         <Style Selector="Button.save-btn:pointerover">
             <Setter Property="Background" Value="{DynamicResource ThemePrimaryHover}"/>
         </Style>
         <Style Selector="Button.reset-btn">
-            <Setter Property="Background" Value="{DynamicResource ThemeBorder}"/>
+            <Setter Property="Background" Value="{DynamicResource ThemeSurfaceVariant}"/>
             <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
-            <Setter Property="Padding" Value="16,10"/>
+            <Setter Property="Padding" Value="16,9"/>
             <Setter Property="CornerRadius" Value="6"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="Margin" Value="8,0,0,0"/>
         </Style>
         <Style Selector="Button.reset-btn:pointerover">
@@ -89,452 +208,799 @@
         <Style Selector="Button.toggle-btn:pointerover">
             <Setter Property="Background" Value="{DynamicResource ThemeHoverBackground}"/>
         </Style>
-    </Window.Styles>
+    </faWindowing:FAAppWindow.Styles>
 
-    <!-- 使用系统原生标题栏：不再扩展客户区。WGL 下扩展客户区会让内容整体下移并裁掉底部，
-         原生标题栏已经提供拖动、最小化、最大化和关闭。 -->
-    <Grid>
-    <SplitView
-               x:Name="SettingsSplitView"
-               IsPaneOpen="True"
-               OpenPaneLength="220"
-               CompactPaneLength="56"
-               DisplayMode="CompactInline"
-               PaneBackground="{DynamicResource ThemeSurface}">
-        
-        <SplitView.Pane>
-            <Grid RowDefinitions="Auto,*">
-                <Button x:Name="TogglePaneBtn" Classes="toggle-btn" Click="TogglePane_Click"
-                        Grid.Row="0" Margin="8,8,8,4" HorizontalAlignment="Right">
-                    <Viewbox Width="20" Height="20">
-                        <Path Fill="{DynamicResource ThemeTextPrimary}" 
-                              Data="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/>
-                    </Viewbox>
-                </Button>
+    <!-- 使用 FluentAvalonia 的自定义标题栏（FAAppWindow + TitleBar） -->
+    <Grid RowDefinitions="48,*">
+        <!-- 自定义标题栏：内容结构照搬 SecRandom 的 SettingsView 顶栏 -->
+        <Border Grid.Row="0"
+                Background="Transparent"
+                BorderThickness="0"
+                WindowDecorationProperties.ElementRole="TitleBar">
+            <Grid ColumnDefinitions="*,Auto,*" Margin="8,0,0,0">
+                <StackPanel Grid.Column="0"
+                            Orientation="Horizontal"
+                            Spacing="8"
+                            VerticalAlignment="Center">
+                    <Button x:Name="BackButton"
+                            Classes="nav-back"
+                            IsVisible="False"
+                            Click="BackButton_Click"
+                            WindowDecorationProperties.ElementRole="User">
+                        <fa:FAFontIcon Glyph="&#xE108;"
+                                       FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                       FontSize="16"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"/>
+                    </Button>
+                    <Image Source="avares://ShowWrite/SWLogo.png"
+                           Width="18"
+                           Height="18"
+                           Stretch="Uniform"
+                           VerticalAlignment="Center"/>
+                    <TextBlock Text="ShowWrite 设置"
+                               FontSize="12"
+                               Foreground="{DynamicResource ThemeTextPrimary}"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
 
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                    <ListBox x:Name="NavListBox"
-                             Background="Transparent" 
-                             BorderThickness="0"
-                             SelectionMode="Single"
-                             SelectedIndex="0"
-                             SelectionChanged="NavListBox_SelectionChanged">
-                        <ListBoxItem Classes="nav-item" Tag="general">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <Viewbox Width="20" Height="20">
-                                    <Path Fill="{DynamicResource ThemeTextPrimary}" Data="M19.14,12.1c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.07-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,3.11c-0.04-0.24-0.24-0.41-0.48-0.41h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.51C8.66,5.75,8.12,6.07,7.62,6.45L5.24,5.49c-0.22-0.08-0.47,0-0.59,0.22L2.74,9.03C2.62,9.24,2.67,9.5,2.86,9.65l2.02,1.58C4.84,11.53,4.8,11.84,4.8,12.16c0,0.32,0.02,0.64,0.07,0.94l-2.03,1.58c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.44-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.47-0.12-0.61L19.14,12.1z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/>
-                                </Viewbox>
-                                <TextBlock Text="常规" FontSize="14" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </ListBoxItem>
+                <AutoCompleteBox x:Name="SettingsSearchBox"
+                                 Grid.Column="1"
+                                 Classes="settings-search"
+                                 Width="420"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 PlaceholderText="搜索设置"
+                                 FilterMode="Contains"
+                                 SelectionChanged="SettingsSearchBox_SelectionChanged"
+                                 KeyUp="SettingsSearchBox_KeyUp"
+                                 WindowDecorationProperties.ElementRole="User">
+                    <AutoCompleteBox.InnerRightContent>
+                        <local:SvgIcon IconName="search"
+                                       IconBrush="{DynamicResource ThemeTextSecondary}"
+                                       Width="16"
+                                       Height="16"
+                                       Margin="0,0,4,0"
+                                       VerticalAlignment="Center"/>
+                    </AutoCompleteBox.InnerRightContent>
+                </AutoCompleteBox>
 
-                        <ListBoxItem Classes="nav-item" Tag="appearance">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <Viewbox Width="20" Height="20">
-                                    <Path Fill="{DynamicResource ThemeTextPrimary}" Data="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/>
-                                </Viewbox>
-                                <TextBlock Text="外观" FontSize="14" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </ListBoxItem>
-
-                        <ListBoxItem Classes="nav-item" Tag="pen">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <Viewbox Width="20" Height="20">
-                                    <Path Fill="{DynamicResource ThemeTextPrimary}" Data="M4.2 20.975q-.525.125-.913-.262t-.262-.913l.875-4.25l4.55 4.55zm5.875-2.1l-4.95-4.95L15.45 3.6q.575-.575 1.425-.575T18.3 3.6l2.1 2.1q.575.575.575 1.425T20.4 8.55z"/>
-                                </Viewbox>
-                                <TextBlock Text="笔锋" FontSize="14" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </ListBoxItem>
-                        
-                        <ListBoxItem Classes="nav-item" Tag="ocr">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <Viewbox Width="20" Height="20">
-                                    <Path Fill="{DynamicResource ThemeTextPrimary}" Data="M3 5h18v2H3V5zm0 4h18v2H3V9zm6 4h12v2H9v-2zm0 4h12v2H9v-2zM3 13h4v8H3v-8z"/>
-                                </Viewbox>
-                                <TextBlock Text="OCR" FontSize="14" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </ListBoxItem>
-
-                        <ListBoxItem Classes="nav-item" Tag="about">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <Viewbox Width="20" Height="20">
-                                    <Path Fill="{DynamicResource ThemeTextPrimary}" Data="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
-                                </Viewbox>
-                                <TextBlock Text="关于" FontSize="14" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </ListBoxItem>
-                    </ListBox>
-                </ScrollViewer>
+                <TextBlock Grid.Column="2"
+                           Text="v2.4.0.0"
+                           FontSize="12"
+                           Foreground="{DynamicResource ThemeTextSecondary}"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Center"
+                           Margin="0,0,180,0"/>
             </Grid>
-        </SplitView.Pane>
+        </Border>
 
-        <SplitView.Content>
-            <Border Background="{DynamicResource ThemeBackground}" Padding="24">
-                <Grid x:Name="ContentArea" RowDefinitions="*,Auto">
-                    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel>
-                            <StackPanel x:Name="GeneralPage" IsVisible="True" Spacing="16">
-                                <TextBlock Text="常规设置" Classes="setting-title"/>
+        <fa:FANavigationView Grid.Row="1"
+                             x:Name="NavigationView"
+                             PaneDisplayMode="Auto"
+                             IsSettingsVisible="False"
+                             IsPaneToggleButtonVisible="True"
+                             IsPaneOpen="True"
+                             OpenPaneLength="220"
+                             CompactPaneLength="56"
+                             AlwaysShowHeader="False"
+                             SelectionChanged="NavigationView_SelectionChanged">
+            <fa:FANavigationView.MenuItems>
+                <fa:FANavigationViewItem Content="常规" Tag="general">
+                    <fa:FANavigationViewItem.IconSource>
+                        <fa:FAFontIconSource Glyph="&#xEF26;"
+                                             FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                             FontSize="20"/>
+                    </fa:FANavigationViewItem.IconSource>
+                </fa:FANavigationViewItem>
+                <fa:FANavigationViewItem Content="外观" Tag="appearance">
+                    <fa:FANavigationViewItem.IconSource>
+                        <fa:FAFontIconSource Glyph="&#xE51D;"
+                                             FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                             FontSize="20"/>
+                    </fa:FANavigationViewItem.IconSource>
+                </fa:FANavigationViewItem>
+                <fa:FANavigationViewItem Content="笔锋" Tag="pen">
+                    <fa:FANavigationViewItem.IconSource>
+                        <fa:FAFontIconSource Glyph="&#xE7C8;"
+                                             FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                             FontSize="20"/>
+                    </fa:FANavigationViewItem.IconSource>
+                </fa:FANavigationViewItem>
+                <fa:FANavigationViewItem Content="OCR" Tag="ocr">
+                    <fa:FANavigationViewItem.IconSource>
+                        <fa:FAFontIconSource Glyph="&#xEECC;"
+                                             FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                             FontSize="20"/>
+                    </fa:FANavigationViewItem.IconSource>
+                </fa:FANavigationViewItem>
+            </fa:FANavigationView.MenuItems>
+            <fa:FANavigationView.FooterMenuItems>
+                <fa:FANavigationViewItem Content="关于ShowWrite" Tag="about">
+                    <fa:FANavigationViewItem.IconSource>
+                        <fa:FAFontIconSource Glyph="&#xE9E3;"
+                                             FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                             FontSize="20"/>
+                    </fa:FANavigationViewItem.IconSource>
+                </fa:FANavigationViewItem>
+            </fa:FANavigationView.FooterMenuItems>
 
-                                <Border Background="{DynamicResource ThemeSurface}" CornerRadius="8" Padding="16">
-                                    <StackPanel Spacing="16">
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="默认摄像头" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <ComboBox x:Name="DefaultCameraComboBox" Width="220"/>
-                                                <Button Classes="reset-btn" Click="RefreshCameraList_Click" Padding="12,4">
-                                                    <TextBlock Text="刷新" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                                </Button>
-                                            </StackPanel>
-                                        </Grid>
+            <fa:FANavigationView.Content>
+            <Border x:Name="SettingsContentHost"
+                    Background="{DynamicResource ThemeBackground}"
+                    Padding="28,20,28,20">
+                <Grid x:Name="ContentArea" RowDefinitions="Auto,*">
+                    <TextBlock x:Name="SettingsPageTitle"
+                               Grid.Row="0"
+                               Text="常规"
+                               Classes="page-title"/>
 
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="显示板中板按钮" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <CheckBox x:Name="ShowPipButtonInput" IsChecked="False"/>
-                                            </StackPanel>
-                                        </Grid>
+                    <ScrollViewer x:Name="PagesScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="0,0,20,16">
+                            <StackPanel x:Name="GeneralPage" IsVisible="True" Spacing="8">
+                                <StackPanel Classes="setting-section-header">
+                                    <local:SvgIcon Classes="setting-section-icon" IconName="camera"/>
+                                    <TextBlock Text="摄像头" Classes="setting-section-title"/>
+                                </StackPanel>
 
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="摄像头保活" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <CheckBox x:Name="CameraKeepAliveInput" IsChecked="False"/>
-                                            </StackPanel>
-                                        </Grid>
-
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="PDF导入分辨率" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <NumericUpDown x:Name="PdfImportDpiInput" Classes="setting-input"
-                                                               Minimum="72" Maximum="600" Increment="50" Value="300" FormatString="0"/>
-                                                <TextBlock Text="DPI" Classes="setting-label"/>
-                                                <TextBlock Text="(数值越高，导入质量越好，但导入时间也会更长)" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center" FontSize="11"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </StackPanel>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="camera"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="默认摄像头" Classes="setting-row-title"/>
+                                            <TextBlock Text="选择默认连接的摄像头设备" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <ComboBox x:Name="DefaultCameraComboBox" Width="220" SelectionChanged="AutoSave_SelectionChanged"/>
+                                            <Button Classes="reset-btn" Click="RefreshCameraList_Click" Padding="12,4">
+                                                <TextBlock Text="刷新" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
                                 </Border>
 
-                                <TextBlock Text="文件打开方式" Classes="setting-title" Margin="0,16,0,0"/>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="photo"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="显示板中板按钮" Classes="setting-row-title"/>
+                                            <TextBlock Text="在画面中显示画中画按钮" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="2" x:Name="ShowPipButtonInput" IsChecked="False" IsCheckedChanged="AutoSave_IsCheckedChanged"/>
+                                    </Grid>
+                                </Border>
 
-                                <Border Background="{DynamicResource ThemeSurface}" CornerRadius="8" Padding="16">
-                                    <StackPanel Spacing="12">
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="图片文件" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <Button Classes="reset-btn" Click="RegisterImageAssoc_Click" Padding="12,4" Margin="0">
-                                                    <TextBlock Text="注册为图片打开方式" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                                </Button>
-                                                <Button Classes="reset-btn" Click="UnregisterImageAssoc_Click" Padding="12,4" Margin="0">
-                                                    <TextBlock Text="取消注册" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                                </Button>
-                                                <TextBlock x:Name="ImageAssocStatus" Text="未注册" FontSize="11" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Grid>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="camera"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="摄像头保活" Classes="setting-row-title"/>
+                                            <TextBlock Text="保持摄像头预览持续运行" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="2" x:Name="CameraKeepAliveInput" IsChecked="False" IsCheckedChanged="AutoSave_IsCheckedChanged"/>
+                                    </Grid>
+                                </Border>
 
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="PDF 文件" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <Button Classes="reset-btn" Click="RegisterPdfAssoc_Click" Padding="12,4" Margin="0">
-                                                    <TextBlock Text="注册为 PDF 打开方式" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                                </Button>
-                                                <Button Classes="reset-btn" Click="UnregisterPdfAssoc_Click" Padding="12,4" Margin="0">
-                                                    <TextBlock Text="取消注册" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                                </Button>
-                                                <TextBlock x:Name="PdfAssocStatus" Text="未注册" FontSize="11" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Grid>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="import"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="PDF导入分辨率" Classes="setting-row-title"/>
+                                            <TextBlock Text="数值越高，导入质量越好，但导入时间也会更长" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <NumericUpDown Grid.Column="2" x:Name="PdfImportDpiInput" ValueChanged="AutoSave_ValueChanged" Classes="setting-input"
+                                                           Minimum="72" Maximum="600" Increment="50" Value="300" FormatString="0"/>
+                                            <TextBlock Text="DPI" Classes="setting-label"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
 
-                                        <TextBlock Text="注册后可在资源管理器的“打开方式”中选择 ShowWrite（仅对当前用户生效，无需管理员权限）"
-                                                   FontSize="11" Foreground="{DynamicResource ThemeTextTertiary}" TextWrapping="Wrap"/>
-                                    </StackPanel>
+                                <StackPanel Classes="setting-section-header">
+                                    <local:SvgIcon Classes="setting-section-icon" IconName="link"/>
+                                    <TextBlock Text="文件打开方式" Classes="setting-section-title"/>
+                                </StackPanel>
+
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="photo"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="图片文件" Classes="setting-row-title"/>
+                                            <TextBlock Text="在资源管理器中将 ShowWrite 注册为图片打开方式" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Button Classes="reset-btn" Click="RegisterImageAssoc_Click" Padding="12,4" Margin="0">
+                                                <TextBlock Text="注册为图片打开方式" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                            </Button>
+                                            <Button Classes="reset-btn" Click="UnregisterImageAssoc_Click" Padding="12,4" Margin="0">
+                                                <TextBlock Text="取消注册" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                            </Button>
+                                            <TextBlock x:Name="ImageAssocStatus" Text="未注册" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="import"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="PDF 文件" Classes="setting-row-title"/>
+                                            <TextBlock Text="仅在当前用户下注册，无需管理员权限" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Button Classes="reset-btn" Click="RegisterPdfAssoc_Click" Padding="12,4" Margin="0">
+                                                <TextBlock Text="注册为 PDF 打开方式" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                            </Button>
+                                            <Button Classes="reset-btn" Click="UnregisterPdfAssoc_Click" Padding="12,4" Margin="0">
+                                                <TextBlock Text="取消注册" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                            </Button>
+                                            <TextBlock x:Name="PdfAssocStatus" Text="未注册" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Grid>
                                 </Border>
                             </StackPanel>
 
-                            <StackPanel x:Name="AppearancePage" IsVisible="False" Spacing="16">
-                                <TextBlock Text="外观设置" Classes="setting-title"/>
+                            <StackPanel x:Name="AppearancePage" IsVisible="False" Spacing="8">
+                                <StackPanel Classes="setting-section-header">
+                                    <local:SvgIcon Classes="setting-section-icon" IconName="adjustments"/>
+                                    <TextBlock Text="主题" Classes="setting-section-title"/>
+                                </StackPanel>
 
-                                <Border Background="{DynamicResource ThemeSurface}" CornerRadius="8" Padding="16">
-                                    <StackPanel Spacing="16">
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="主题" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <ComboBox x:Name="ThemeComboBox" Width="150">
-                                                    <ComboBoxItem Content="深色" Tag="Dark"/>
-                                                    <ComboBoxItem Content="浅色" Tag="Light"/>
-                                                    <ComboBoxItem Content="白色-简约" Tag="LightMinimal"/>
-                                                    <ComboBoxItem Content="我眼不瞎" Tag="NoBackground"/>
-                                                </ComboBox>
-                                            </StackPanel>
-                                        </Grid>
-
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="显示照片栏滚动条" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <CheckBox x:Name="ShowPhotoScrollbarInput" IsChecked="True"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </StackPanel>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="adjustments"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="主题" Classes="setting-row-title"/>
+                                            <TextBlock Text="选择 ShowWrite 的界面配色方案" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <ComboBox Grid.Column="2" x:Name="ThemeComboBox" Width="180" HorizontalAlignment="Right" SelectionChanged="ThemeComboBox_SelectionChanged">
+                                            <ComboBoxItem Content="深色" Tag="Dark"/>
+                                            <ComboBoxItem Content="浅色" Tag="Light"/>
+                                            <ComboBoxItem Content="白色-简约" Tag="LightMinimal"/>
+                                            <ComboBoxItem Content="我眼不瞎" Tag="NoBackground"/>
+                                        </ComboBox>
+                                    </Grid>
                                 </Border>
 
-                                <TextBlock Text="启动图" Classes="setting-title" Margin="0,16,0,0"/>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="photo"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="显示照片栏滚动条" Classes="setting-row-title"/>
+                                            <TextBlock Text="在照片栏中显示滚动条" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="2" x:Name="ShowPhotoScrollbarInput" IsChecked="True" IsCheckedChanged="AutoSave_IsCheckedChanged"/>
+                                    </Grid>
+                                </Border>
 
-                                <Border Background="{DynamicResource ThemeSurface}" CornerRadius="8" Padding="16">
-                                    <StackPanel Spacing="12">
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="启动图版本API" Classes="setting-label" Width="140"/>
-                                            <TextBox x:Name="BootImageApiInput" Grid.Column="1" PlaceholderText="https://..."/>
-                                        </Grid>
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="当前启动图版本" Classes="setting-label" Width="140"/>
-                                            <TextBlock x:Name="BootLocalVersionText" Grid.Column="1" Text="(未安装)" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="13" VerticalAlignment="Center"/>
-                                        </Grid>
-                                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                                <StackPanel Classes="setting-section-header">
+                                    <local:SvgIcon Classes="setting-section-icon" IconName="photo"/>
+                                    <TextBlock Text="启动图" Classes="setting-section-title"/>
+                                </StackPanel>
+
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="link"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="启动图版本 API" Classes="setting-row-title"/>
+                                            <TextBlock Text="用于检查启动图更新的接口地址" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <TextBox x:Name="BootImageApiInput" Grid.Column="2" Width="300" PlaceholderText="https://..." LostFocus="AutoSave_TextLostFocus"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="photo"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="当前启动图版本" Classes="setting-row-title"/>
+                                            <TextBlock Text="本机已安装的启动图版本" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="BootLocalVersionText" Grid.Column="2" Text="(未安装)" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="12" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="refresh"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="启动图更新" Classes="setting-row-title"/>
+                                            <TextBlock Text="检查是否有新版本，或强制下载并应用启动图" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                             <Button x:Name="RefreshBootVersionBtn" Classes="reset-btn" Click="RefreshBootVersion_Click" Padding="12,4">
                                                 <TextBlock Text="刷新版本" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
                                             </Button>
                                             <Button x:Name="UpdateBootImageBtn" Classes="reset-btn" Click="UpdateBootImage_Click" Padding="12,4">
                                                 <TextBlock Text="更新启动图" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
                                             </Button>
-                                            <TextBlock x:Name="BootStatusText" Text="" FontSize="11" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="BootStatusText" Text="" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center"/>
                                         </StackPanel>
-                                    </StackPanel>
+                                    </Grid>
                                 </Border>
                             </StackPanel>
 
-                            <StackPanel x:Name="PenPage" IsVisible="False" Spacing="16">
-                                <TextBlock Text="笔锋设置" Classes="setting-title"/>
-                                
-                                <Border Background="{DynamicResource ThemeSurface}" CornerRadius="8" Padding="16">
-                                    <StackPanel Spacing="16">
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="路径细分份数" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <NumericUpDown x:Name="DenominatorInput" Classes="setting-input" 
-                                                               Minimum="10" Maximum="100" Increment="5" Value="30"/>
-                                                <TextBlock Text="(20~40, 越大越平滑)" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center" FontSize="11"/>
-                                            </StackPanel>
-                                        </Grid>
-                                        
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="最细笔触比例" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <NumericUpDown x:Name="RatioMinInput" Classes="setting-input" 
-                                                               Minimum="0.1" Maximum="1.0" Increment="0.05" Value="0.3"/>
-                                                <TextBlock Text="(0.3, 避免笔画过细)" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center" FontSize="11"/>
-                                            </StackPanel>
-                                        </Grid>
-                                        
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="最粗笔触比例" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <NumericUpDown x:Name="RatioMaxInput" Classes="setting-input" 
-                                                               Minimum="1.0" Maximum="3.0" Increment="0.1" Value="1.5"/>
-                                                <TextBlock Text="(1.5, 避免笔画过粗)" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center" FontSize="11"/>
-                                            </StackPanel>
-                                        </Grid>
-                                        
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="快速阈值" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <NumericUpDown x:Name="SpeedThresholdFastInput" Classes="setting-input" 
-                                                               Minimum="5" Maximum="50" Increment="1" Value="15"/>
-                                                <TextBlock Text="(&gt;15 快速移动变细)" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center" FontSize="11"/>
-                                            </StackPanel>
-                                        </Grid>
-                                        
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="慢速阈值" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <NumericUpDown x:Name="SpeedThresholdSlowInput" Classes="setting-input" 
-                                                               Minimum="1" Maximum="20" Increment="1" Value="5"/>
-                                                <TextBlock Text="(&lt;5 慢速移动变粗)" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center" FontSize="11"/>
-                                            </StackPanel>
-                                        </Grid>
-                                        
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="比例变化系数" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <NumericUpDown x:Name="RatioChangeCoefficientInput" Classes="setting-input" 
-                                                               Minimum="0.5" Maximum="1.0" Increment="0.05" Value="0.95"/>
-                                                <TextBlock Text="(0.8~1.0, 越小变化越剧烈)" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center" FontSize="11"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </StackPanel>
+                            <StackPanel x:Name="PenPage" IsVisible="False" Spacing="8">
+                                <StackPanel Classes="setting-section-header">
+                                    <local:SvgIcon Classes="setting-section-icon" IconName="pencil"/>
+                                    <TextBlock Text="笔锋设置" Classes="setting-section-title"/>
+                                </StackPanel>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="pencil"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="路径细分份数" Classes="setting-row-title"/>
+                                            <TextBlock Text="20~40，越大越平滑" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <NumericUpDown Grid.Column="2" x:Name="DenominatorInput" ValueChanged="AutoSave_ValueChanged" Classes="setting-input"
+                                                       Minimum="10" Maximum="100" Increment="5" Value="30"/>
+                                    </Grid>
                                 </Border>
-                                
-                                <TextBlock Text="手掌擦设置" Classes="setting-title" Margin="0,16,0,0"/>
-                                
-                                <Border Background="{DynamicResource ThemeSurface}" CornerRadius="8" Padding="16">
-                                    <StackPanel Spacing="16">
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="启用手掌擦" Classes="setting-label" Width="140"/>
-                                            <CheckBox x:Name="EnablePalmEraserInput" IsChecked="True"/>
-                                        </Grid>
-                                        
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="触发阈值" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <NumericUpDown x:Name="PalmEraserThresholdInput" Classes="setting-input" 
-                                                               Minimum="1000" Maximum="20000" Increment="500" Value="5000"/>
-                                                <TextBlock Text="(触摸面积阈值, 越小越敏感)" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center" FontSize="11"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </StackPanel>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="pencil"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="最细笔触比例" Classes="setting-row-title"/>
+                                            <TextBlock Text="0.3 附近，避免笔画过细" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <NumericUpDown Grid.Column="2" x:Name="RatioMinInput" ValueChanged="AutoSave_ValueChanged" Classes="setting-input"
+                                                       Minimum="0.1" Maximum="1.0" Increment="0.05" Value="0.3"/>
+                                    </Grid>
+                                </Border>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="pencil"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="最粗笔触比例" Classes="setting-row-title"/>
+                                            <TextBlock Text="1.5 附近，避免笔画过粗" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <NumericUpDown Grid.Column="2" x:Name="RatioMaxInput" ValueChanged="AutoSave_ValueChanged" Classes="setting-input"
+                                                       Minimum="1.0" Maximum="3.0" Increment="0.1" Value="1.5"/>
+                                    </Grid>
+                                </Border>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="adjustments"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="快速阈值" Classes="setting-row-title"/>
+                                            <TextBlock Text="大于该速度时快速移动变细" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <NumericUpDown Grid.Column="2" x:Name="SpeedThresholdFastInput" ValueChanged="AutoSave_ValueChanged" Classes="setting-input"
+                                                       Minimum="5" Maximum="50" Increment="1" Value="15"/>
+                                    </Grid>
+                                </Border>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="adjustments"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="慢速阈值" Classes="setting-row-title"/>
+                                            <TextBlock Text="小于该速度时慢速移动变粗" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <NumericUpDown Grid.Column="2" x:Name="SpeedThresholdSlowInput" ValueChanged="AutoSave_ValueChanged" Classes="setting-input"
+                                                       Minimum="1" Maximum="20" Increment="1" Value="5"/>
+                                    </Grid>
+                                </Border>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="adjustments"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="比例变化系数" Classes="setting-row-title"/>
+                                            <TextBlock Text="0.8~1.0，越小变化越剧烈" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <NumericUpDown Grid.Column="2" x:Name="RatioChangeCoefficientInput" ValueChanged="AutoSave_ValueChanged" Classes="setting-input"
+                                                       Minimum="0.5" Maximum="1.0" Increment="0.05" Value="0.95"/>
+                                    </Grid>
+                                </Border>
+                                <StackPanel Classes="setting-section-header">
+                                    <local:SvgIcon Classes="setting-section-icon" IconName="eraser"/>
+                                    <TextBlock Text="手掌擦设置" Classes="setting-section-title"/>
+                                </StackPanel>
+
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="eraser"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="启用手掌擦" Classes="setting-row-title"/>
+                                            <TextBlock Text="使用手掌接触屏幕进行擦除" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="2" x:Name="EnablePalmEraserInput" IsChecked="True" IsCheckedChanged="AutoSave_IsCheckedChanged"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="eraser"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="触发阈值" Classes="setting-row-title"/>
+                                            <TextBlock Text="触摸面积阈值，越小越敏感" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <NumericUpDown Grid.Column="2" x:Name="PalmEraserThresholdInput" ValueChanged="AutoSave_ValueChanged" Classes="setting-input"
+                                                       Minimum="1000" Maximum="20000" Increment="500" Value="5000"/>
+                                    </Grid>
                                 </Border>
                             </StackPanel>
                             
-                            <StackPanel x:Name="OcrPage" IsVisible="False" Spacing="16">
-                                <TextBlock Text="OCR 模型管理" Classes="setting-title"/>
+                            <StackPanel x:Name="OcrPage" IsVisible="False" Spacing="8">
+                                <StackPanel Classes="setting-section-header">
+                                    <local:SvgIcon Classes="setting-section-icon" IconName="scan"/>
+                                    <TextBlock Text="OCR 模型管理" Classes="setting-section-title"/>
+                                </StackPanel>
 
-                                <Border Background="{DynamicResource ThemeSurface}" CornerRadius="8" Padding="16">
-                                    <StackPanel Spacing="12">
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="引擎" Classes="setting-label" Width="140"/>
-                                            <TextBlock Grid.Column="1" Text="PaddleOCR PP-OCRv5 中文 (RapidOcrNet)" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="13" VerticalAlignment="Center"/>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="scan"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="引擎" Classes="setting-row-title"/>
+                                            <TextBlock Text="PaddleOCR PP-OCRv5 中文 (RapidOcrNet)" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="scan"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="启用OCR识别目录" Classes="setting-row-title"/>
+                                            <TextBlock Text="禁用后照片栏只显示照片选项卡" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="2" x:Name="EnableOcrDirectoryInput" IsChecked="True" IsCheckedChanged="AutoSave_IsCheckedChanged"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="link"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="模型存放目录" Classes="setting-row-title"/>
+                                            <TextBlock x:Name="OcrModelsDirText" Text="" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Classes="reset-btn" Click="OpenOcrModelsDir_Click" Padding="14,6" Margin="0">
+                                            <TextBlock Text="打开文件夹" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                        </Button>
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Classes="setting-section-header">
+                                    <local:SvgIcon Classes="setting-section-icon" IconName="scan"/>
+                                    <TextBlock Text="模型库" Classes="setting-section-title"/>
+                                </StackPanel>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="scan"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="PP-OCRv4 手机版" Classes="setting-row-title"/>
+                                            <TextBlock Text="快速 · 约 10MB" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <TextBlock x:Name="ModelSetMobileStatus" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center"/>
+                                            <Button x:Name="ModelSetMobileDownload" Classes="reset-btn" Click="ModelSetDownload_Click" Tag="v4-mobile" Padding="12,4">
+                                                <TextBlock Text="下载" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                            </Button>
+                                            <RadioButton x:Name="ModelSetMobile" GroupName="OcrModelSet" VerticalAlignment="Center" Click="ModelSetRadio_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="scan"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="PP-OCRv4 服务器版" Classes="setting-row-title"/>
+                                            <TextBlock Text="约 80MB · 服务器版 det 在本库后处理不兼容（0 框），不推荐" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <TextBlock x:Name="ModelSetServerStatus" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center"/>
+                                            <Button x:Name="ModelSetServerDownload" Classes="reset-btn" Click="ModelSetDownload_Click" Tag="v4-server" Padding="12,4">
+                                                <TextBlock Text="下载" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                            </Button>
+                                            <RadioButton x:Name="ModelSetServer" GroupName="OcrModelSet" VerticalAlignment="Center" Click="ModelSetRadio_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="scan"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="PP-OCRv4 混合版（推荐）" Classes="setting-row-title"/>
+                                            <TextBlock Text="约 90MB · mobile 检测 + server 识别，兼顾速度与精度" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <TextBlock x:Name="ModelSetHybridStatus" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center"/>
+                                            <Button x:Name="ModelSetHybridDownload" Classes="reset-btn" Click="ModelSetDownload_Click" Tag="v4-hybrid" Padding="12,4">
+                                                <TextBlock Text="下载" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                            </Button>
+                                            <RadioButton x:Name="ModelSetHybrid" GroupName="OcrModelSet" VerticalAlignment="Center" Click="ModelSetRadio_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                                <Border Classes="setting-card">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <local:SvgIcon Classes="setting-row-icon" IconName="scan"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="自定义模型路径" Classes="setting-row-title"/>
+                                            <TextBlock Text="指定本地 det/rec/dict onnx 文件" Classes="setting-row-desc"/>
+                                        </StackPanel>
+                                        <RadioButton x:Name="ModelSetCustom" Grid.Column="2" GroupName="OcrModelSet" VerticalAlignment="Center" Click="ModelSetRadio_Click"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border x:Name="CustomModelPanel" Classes="setting-card" IsVisible="False">
+                                    <StackPanel Spacing="8">
+                                        <Grid ColumnDefinitions="Auto,50,*,Auto">
+                                            <local:SvgIcon Classes="setting-row-icon" IconName="link"/>
+                                            <TextBlock Grid.Column="1" Text="det" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                                            <TextBox x:Name="CustomDetInput" Grid.Column="2" IsReadOnly="True" PlaceholderText="检测模型 .onnx"/>
+                                            <Button Grid.Column="3" Classes="reset-btn" Click="BrowseCustom_Click" Tag="det" Padding="12,4" Margin="6,0,0,0"><TextBlock Text="..." VerticalAlignment="Center"/></Button>
                                         </Grid>
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="启用OCR识别目录" Classes="setting-label" Width="140"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                                <CheckBox x:Name="EnableOcrDirectoryInput" IsChecked="True"/>
-                                                <TextBlock Text="(禁用后照片栏只显示照片选项卡)" Foreground="{DynamicResource ThemeTextTertiary}" VerticalAlignment="Center" FontSize="11"/>
-                                            </StackPanel>
+                                        <Grid ColumnDefinitions="Auto,50,*,Auto">
+                                            <local:SvgIcon Classes="setting-row-icon" IconName="link"/>
+                                            <TextBlock Grid.Column="1" Text="rec" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                                            <TextBox x:Name="CustomRecInput" Grid.Column="2" IsReadOnly="True" PlaceholderText="识别模型 .onnx"/>
+                                            <Button Grid.Column="3" Classes="reset-btn" Click="BrowseCustom_Click" Tag="rec" Padding="12,4" Margin="6,0,0,0"><TextBlock Text="..." VerticalAlignment="Center"/></Button>
                                         </Grid>
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="模型存放目录" Classes="setting-label" Width="140"/>
-                                            <TextBlock x:Name="OcrModelsDirText" Grid.Column="1" Text="" Foreground="{DynamicResource ThemeTextTertiary}" FontSize="11" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                        <Grid ColumnDefinitions="Auto,50,*,Auto">
+                                            <local:SvgIcon Classes="setting-row-icon" IconName="link"/>
+                                            <TextBlock Grid.Column="1" Text="dict" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                                            <TextBox x:Name="CustomDictInput" Grid.Column="2" IsReadOnly="True" PlaceholderText="字典 .txt（可留空用自带）"/>
+                                            <Button Grid.Column="3" Classes="reset-btn" Click="BrowseCustom_Click" Tag="dict" Padding="12,4" Margin="6,0,0,0"><TextBlock Text="..." VerticalAlignment="Center"/></Button>
                                         </Grid>
+                                        <TextBlock Text="cls（方向分类）默认用自带，如需自定义请编辑配置文件" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </Border>
 
-                                <Border Background="{DynamicResource ThemeSurface}" CornerRadius="8" Padding="16">
-                                    <StackPanel Spacing="10">
-                                        <TextBlock Text="模型库" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="14" FontWeight="Bold" Margin="0,0,0,4"/>
-
-                                        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-                                            <RadioButton x:Name="ModelSetMobile" Grid.Column="0" GroupName="OcrModelSet" VerticalAlignment="Center" Click="ModelSetRadio_Click"/>
-                                            <StackPanel Grid.Column="1" Spacing="2">
-                                                <TextBlock Text="PP-OCRv4 手机版" FontSize="13" Foreground="{DynamicResource ThemeTextPrimary}"/>
-                                                <TextBlock Text="快速 · 约 10MB" FontSize="11" Foreground="{DynamicResource ThemeTextTertiary}"/>
+                                <Border Classes="setting-card">
+                                    <StackPanel Spacing="8">
+                                        <Grid ColumnDefinitions="Auto,*,Auto">
+                                            <local:SvgIcon Classes="setting-row-icon" IconName="refresh"/>
+                                            <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                                <TextBlock Text="模型下载" Classes="setting-row-title"/>
+                                                <TextBlock Text="下载或更新所选模型集" Classes="setting-row-desc"/>
                                             </StackPanel>
-                                            <TextBlock x:Name="ModelSetMobileStatus" Grid.Column="2" Text="" FontSize="11" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                            <Button x:Name="ModelSetMobileDownload" Grid.Column="3" Classes="reset-btn" Click="ModelSetDownload_Click" Tag="v4-mobile" Padding="12,4">
-                                                <TextBlock Text="下载" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                            <Button x:Name="OcrRedownloadBtn" Grid.Column="2" Classes="reset-btn" Click="OcrRedownload_Click">
+                                                <TextBlock Text="重新下载当前模型集" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
                                             </Button>
                                         </Grid>
-
-                                        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-                                            <RadioButton x:Name="ModelSetServer" Grid.Column="0" GroupName="OcrModelSet" VerticalAlignment="Center" Click="ModelSetRadio_Click"/>
-                                            <StackPanel Grid.Column="1" Spacing="2">
-                                                <TextBlock Text="PP-OCRv4 服务器版" FontSize="13" Foreground="{DynamicResource ThemeTextPrimary}"/>
-                                                <TextBlock Text="约 80MB · 服务器版 det 在本库后处理不兼容（0 框），不推荐" FontSize="11" Foreground="{DynamicResource ThemeTextTertiary}"/>
-                                            </StackPanel>
-                                            <TextBlock x:Name="ModelSetServerStatus" Grid.Column="2" Text="" FontSize="11" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                            <Button x:Name="ModelSetServerDownload" Grid.Column="3" Classes="reset-btn" Click="ModelSetDownload_Click" Tag="v4-server" Padding="12,4">
-                                                <TextBlock Text="下载" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                            </Button>
-                                        </Grid>
-
-                                        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-                                            <RadioButton x:Name="ModelSetHybrid" Grid.Column="0" GroupName="OcrModelSet" VerticalAlignment="Center" Click="ModelSetRadio_Click"/>
-                                            <StackPanel Grid.Column="1" Spacing="2">
-                                                <TextBlock Text="PP-OCRv4 混合版（推荐）" FontSize="13" Foreground="{DynamicResource ThemeTextPrimary}"/>
-                                                <TextBlock Text="约 90MB · mobile 检测 + server 识别，兼顾速度与精度" FontSize="11" Foreground="{DynamicResource ThemeTextTertiary}"/>
-                                            </StackPanel>
-                                            <TextBlock x:Name="ModelSetHybridStatus" Grid.Column="2" Text="" FontSize="11" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                            <Button x:Name="ModelSetHybridDownload" Grid.Column="3" Classes="reset-btn" Click="ModelSetDownload_Click" Tag="v4-hybrid" Padding="12,4">
-                                                <TextBlock Text="下载" FontSize="12" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                            </Button>
-                                        </Grid>
-
-                                        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-                                            <RadioButton x:Name="ModelSetCustom" Grid.Column="0" GroupName="OcrModelSet" VerticalAlignment="Center" Click="ModelSetRadio_Click"/>
-                                            <StackPanel Grid.Column="1" Spacing="2">
-                                                <TextBlock Text="自定义模型路径" FontSize="13" Foreground="{DynamicResource ThemeTextPrimary}"/>
-                                                <TextBlock Text="指定本地 det/rec/dict onnx 文件" FontSize="11" Foreground="{DynamicResource ThemeTextTertiary}"/>
-                                            </StackPanel>
-                                        </Grid>
-
-                                        <StackPanel x:Name="CustomModelPanel" IsVisible="False" Spacing="6" Margin="24,4,0,0">
-                                            <Grid ColumnDefinitions="60,*,Auto">
-                                                <TextBlock Grid.Column="0" Text="det" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource ThemeTextSecondary}"/>
-                                                <TextBox x:Name="CustomDetInput" Grid.Column="1" IsReadOnly="True" Watermark="检测模型 .onnx"/>
-                                                <Button Grid.Column="2" Classes="reset-btn" Click="BrowseCustom_Click" Tag="det" Padding="12,4" Margin="6,0,0,0"><TextBlock Text="..." VerticalAlignment="Center"/></Button>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="60,*,Auto">
-                                                <TextBlock Grid.Column="0" Text="rec" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource ThemeTextSecondary}"/>
-                                                <TextBox x:Name="CustomRecInput" Grid.Column="1" IsReadOnly="True" Watermark="识别模型 .onnx"/>
-                                                <Button Grid.Column="2" Classes="reset-btn" Click="BrowseCustom_Click" Tag="rec" Padding="12,4" Margin="6,0,0,0"><TextBlock Text="..." VerticalAlignment="Center"/></Button>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="60,*,Auto">
-                                                <TextBlock Grid.Column="0" Text="dict" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource ThemeTextSecondary}"/>
-                                                <TextBox x:Name="CustomDictInput" Grid.Column="1" IsReadOnly="True" Watermark="字典 .txt（可留空用自带）"/>
-                                                <Button Grid.Column="2" Classes="reset-btn" Click="BrowseCustom_Click" Tag="dict" Padding="12,4" Margin="6,0,0,0"><TextBlock Text="..." VerticalAlignment="Center"/></Button>
-                                            </Grid>
-                                            <TextBlock Text="cls（方向分类）默认用自带，如需自定义请编辑配置文件" FontSize="10" Foreground="{DynamicResource ThemeTextTertiary}" TextWrapping="Wrap"/>
-                                        </StackPanel>
-
-                                        <ProgressBar x:Name="OcrDownloadProgress" IsVisible="False" Height="6" Minimum="0" Maximum="100" Margin="0,8,0,0"/>
+                                        <ProgressBar x:Name="OcrDownloadProgress" IsVisible="False" Height="6" Minimum="0" Maximum="100" Margin="0,4,0,0"/>
                                         <TextBlock x:Name="OcrDownloadStatus" IsVisible="False" FontSize="12" Foreground="{DynamicResource ThemeTextTertiary}"/>
                                     </StackPanel>
                                 </Border>
 
-                                <Border Background="{DynamicResource ThemeSurface}" CornerRadius="8" Padding="16">
+                                <Border Classes="setting-card">
                                     <StackPanel Spacing="8">
-                                        <TextBlock Text="当前模型文件" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="14" FontWeight="Bold" Margin="0,0,0,4"/>
+                                        <Grid ColumnDefinitions="Auto,*">
+                                            <local:SvgIcon Classes="setting-row-icon" IconName="scan"/>
+                                            <StackPanel Grid.Column="1" Margin="12,0,16,0" VerticalAlignment="Center">
+                                                <TextBlock Text="当前模型文件" Classes="setting-row-title"/>
+                                                <TextBlock Text="当前模型集所需文件的状态" Classes="setting-row-desc"/>
+                                            </StackPanel>
+                                        </Grid>
                                         <StackPanel x:Name="OcrModelListPanel" Spacing="4"/>
-                                        <Button x:Name="OcrRedownloadBtn" Classes="reset-btn" Click="OcrRedownload_Click" Margin="0,8,0,0" HorizontalAlignment="Left">
-                                            <TextBlock Text="重新下载当前模型集" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                        </Button>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
                             
-                            <StackPanel x:Name="AboutPage" IsVisible="False" Spacing="16">
-                                <TextBlock Text="关于" Classes="setting-title"/>
-                                <TextBlock Text="ShowWrite v2.4.0.0" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="14"/>
-                                <TextBlock Text="一款简单易用的书写展示工具" Foreground="{DynamicResource ThemeTextTertiary}"/>
-                                
-                                <Border Background="{DynamicResource ThemeSurface}" CornerRadius="8" Padding="16" Margin="0,16,0,0">
-                                    <StackPanel Spacing="12">
-                                        <TextBlock Text="系统信息" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="14" FontWeight="Bold"/>
-                                        <Grid ColumnDefinitions="Auto,*">
-                                            <TextBlock Grid.Column="0" Text="UUID：" Classes="setting-label" Width="100"/>
-                                            <TextBlock x:Name="UuidText" Grid.Column="1" Text="正在获取..." Foreground="{DynamicResource ThemeTextSecondary}" FontSize="13" TextWrapping="Wrap"/>
-                                        </Grid>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
+
                         </StackPanel>
                     </ScrollViewer>
-                    
-                    <Border Grid.Row="1" 
-                            Background="{DynamicResource ThemeSurface}" 
-                            BorderBrush="{DynamicResource ThemeSurfaceVariant}" 
-                            BorderThickness="0,1,0,0" 
-                            Padding="24,16" 
-                            Margin="-24,-8,-24,-24">
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                            <Button Classes="reset-btn" Click="ResetPenSettings_Click">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Viewbox Width="16" Height="16">
-                                        <Path Fill="{DynamicResource ThemeTextPrimary}" Data="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/>
-                                    </Viewbox>
-                                    <TextBlock Text="恢复默认"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Classes="save-btn" Click="SavePenSettings_Click">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Viewbox Width="16" Height="16">
-                                        <Path Fill="{DynamicResource ThemeTextPrimary}" Data="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
-                                    </Viewbox>
-                                    <TextBlock Text="保存设置"/>
-                                </StackPanel>
-                            </Button>
-                        </StackPanel>
+        <local:StickyScrollViewer x:Name="AboutScrollViewer"
+                                  Grid.Row="1"
+                                  IsVisible="False"
+                                  CollapsedHeight="58">
+            <local:StickyScrollViewer.HeaderContent>
+                <Grid Height="300" ClipToBounds="True">
+                    <Panel MaxHeight="300"
+                           Opacity="{Binding $self.(local:StickyScrollViewer.HeaderFadingOpacity)}">
+                        <Panel.OpacityMask>
+                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                <GradientStop Color="#ffffffff" Offset="0.0"/>
+                                <GradientStop Color="#ffffffff" Offset="0.75"/>
+                                <GradientStop Color="#00ffffff" Offset="0.92"/>
+                            </LinearGradientBrush>
+                        </Panel.OpacityMask>
+                        <Border Background="#0d1111"/>
+                        <Image Source="avares://ShowWrite/AboutBanner.png" Stretch="UniformToFill"/>
+                        <Border>
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                    <GradientStop Color="#220d1111" Offset="0"/>
+                                    <GradientStop Color="#660d1111" Offset="0.55"/>
+                                    <GradientStop Color="#E60d1111" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Panel>
+                    <Border Background="Transparent"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Bottom"
+                            Margin="24,0,24,20">
+                        <TextBlock Text="关于ShowWrite"
+                                   Theme="{StaticResource TitleTextBlockStyle}"
+                                   FontWeight="Normal"
+                                   Foreground="White"/>
                     </Border>
                 </Grid>
+            </local:StickyScrollViewer.HeaderContent>
+            <local:StickyScrollViewer.Content>
+                <StackPanel x:Name="AboutPage" Spacing="0">
+<StackPanel Margin="16,16,28,24" Spacing="4">
+                                    <fa:FASettingsExpander Header="ShowWrite"
+                                                           Description="一款简单易用的书写展示工具"
+                                                           IsExpanded="True">
+                                        <fa:FASettingsExpander.Footer>
+                                            <TextBlock Text="ShowWrite v2.4.0.0"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        </fa:FASettingsExpander.Footer>
+                                        <fa:FASettingsExpander.IconSource>
+                                            <fa:FAImageIconSource Source="avares://ShowWrite/SWLogo.png"/>
+                                        </fa:FASettingsExpander.IconSource>
+
+                                        <fa:FASettingsExpanderItem Content="应用协议"
+                                                                   Description="GNU General Public License v3.0">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock Text="Copyright (c) 2025-2026 SECTL"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="常用链接">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <WrapPanel>
+                                                    <WrapPanel.Styles>
+                                                        <Style Selector="HyperlinkButton">
+                                                            <Setter Property="Padding" Value="4"/>
+                                                            <Setter Property="Margin" Value="2"/>
+                                                        </Style>
+                                                    </WrapPanel.Styles>
+                                                    <HyperlinkButton Click="OpenLink_Click"
+                                                                     CommandParameter="https://showwrite.sectl.cn/">
+                                                        <TextBlock Text="ShowWrite 官网"/>
+                                                    </HyperlinkButton>
+                                                    <HyperlinkButton Click="OpenLink_Click"
+                                                                     CommandParameter="https://github.com/SECTL/ShowWrite">
+                                                        <TextBlock Text="GitHub"/>
+                                                    </HyperlinkButton>
+                                                    <HyperlinkButton Click="OpenLink_Click"
+                                                                     CommandParameter="https://github.com/SECTL/ShowWrite/blob/main/LICENSE">
+                                                        <TextBlock Text="GPL 协议"/>
+                                                    </HyperlinkButton>
+                                                </WrapPanel>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="用户标识">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="UuidText"
+                                                           Text="正在获取..."
+                                                           FontSize="12"
+                                                           MaxWidth="360"
+                                                           TextWrapping="Wrap"
+                                                           TextAlignment="Right"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+                                    </fa:FASettingsExpander>
+
+                                    <fa:FASettingsExpander Header="SECTL 思拓创联"
+                                                           Description="本软件归属于思拓创联工作室"
+                                                           IsExpanded="True">
+                                        <fa:FASettingsExpander.IconSource>
+                                            <fa:FAImageIconSource Source="avares://ShowWrite/SECTLLogo.png"/>
+                                        </fa:FASettingsExpander.IconSource>
+                                        <fa:FASettingsExpander.Footer>
+                                            <HyperlinkButton Click="OpenLink_Click"
+                                                             CommandParameter="https://sectl.cn">
+                                                <TextBlock Text="组织主页"/>
+                                            </HyperlinkButton>
+                                        </fa:FASettingsExpander.Footer>
+                                    </fa:FASettingsExpander>
+
+                                    <fa:FASettingsExpander Header="本机信息"
+                                                           Description="当前运行设备的系统、架构与目录信息"
+                                                           IsExpanded="False">
+                                        <fa:FASettingsExpander.Footer>
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <Button Content="复制本机信息"
+                                                        Theme="{StaticResource TransparentButton}"
+                                                        Click="CopyMachineInfo_Click"/>
+                                                <TextBlock x:Name="AboutCopyHint"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                           VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </fa:FASettingsExpander.Footer>
+                                        <fa:FASettingsExpander.IconSource>
+                                            <fa:FAFontIconSource Glyph="&#xE62E;"
+                                                                 FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                                                 FontSize="20"/>
+                                        </fa:FASettingsExpander.IconSource>
+
+                                        <fa:FASettingsExpanderItem Content="计算机名">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineHostText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="操作系统">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineSystemText" FontSize="12" MaxWidth="360" TextWrapping="Wrap" TextAlignment="Right" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="系统架构">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineArchitectureText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="逻辑处理器">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineProcessorText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="程序版本">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineVersionText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="程序目录">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineAppDirText" FontSize="12" MaxWidth="360" TextWrapping="Wrap" TextAlignment="Right" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="数据目录">
+                                            <fa:FASettingsExpanderItem.Footer>
+                                                <TextBlock x:Name="MachineDataDirText" FontSize="12" MaxWidth="360" TextWrapping="Wrap" TextAlignment="Right" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </fa:FASettingsExpanderItem.Footer>
+                                        </fa:FASettingsExpanderItem>
+                                    </fa:FASettingsExpander>
+
+                                    <fa:FASettingsExpander Header="鸣谢"
+                                                           Description="感谢所有使用 ShowWrite 的用户与贡献者"
+                                                           IsExpanded="True">
+                                        <fa:FASettingsExpander.IconSource>
+                                            <fa:FAFontIconSource Glyph="&#xE970;"
+                                                                 FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                                                 FontSize="20"/>
+                                        </fa:FASettingsExpander.IconSource>
+
+                                        <fa:FASettingsExpanderItem Content="贡献人员"
+                                                                   Description="查看为 ShowWrite 提交代码的 GitHub 贡献者"
+                                                                   IsClickEnabled="True"
+                                                                   Click="OpenLink_Click"
+                                                                   CommandParameter="https://github.com/SECTL/ShowWrite/graphs/contributors">
+                                            <fa:FASettingsExpanderItem.ActionIconSource>
+                                                <fa:FAFontIconSource Glyph="&#xEC2D;"
+                                                                     FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                                                     FontSize="16"/>
+                                            </fa:FASettingsExpanderItem.ActionIconSource>
+                                        </fa:FASettingsExpanderItem>
+
+                                        <fa:FASettingsExpanderItem Content="界面设计"
+                                                                   Description="设置界面的布局与交互参考 SecRandom"
+                                                                   IsClickEnabled="True"
+                                                                   Click="OpenLink_Click"
+                                                                   CommandParameter="https://github.com/SECTL/SecRandom">
+                                            <fa:FASettingsExpanderItem.ActionIconSource>
+                                                <fa:FAFontIconSource Glyph="&#xEC2D;"
+                                                                     FontFamily="avares://ShowWrite/font/FluentSystemIcons-Resizable.ttf#FluentSystemIcons-Resizable"
+                                                                     FontSize="16"/>
+                                            </fa:FASettingsExpanderItem.ActionIconSource>
+                                        </fa:FASettingsExpanderItem>
+                                    </fa:FASettingsExpander>
+                                </StackPanel>
+                </StackPanel>
+            </local:StickyScrollViewer.Content>
+        </local:StickyScrollViewer>
+
+                    
+                </Grid>
             </Border>
-        </SplitView.Content>
-    </SplitView>
+            </fa:FANavigationView.Content>
+        </fa:FANavigationView>
     </Grid>
-</Window>
+</faWindowing:FAAppWindow>

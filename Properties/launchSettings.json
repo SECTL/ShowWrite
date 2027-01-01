@@ -3,6 +3,13 @@
     "ShowWrite": {
       "commandName": "Project",
       "commandLineArgs": "--debug --uidebug"
+    },
+    "ShowWrite (ANGLE D3D11)": {
+      "commandName": "Project",
+      "commandLineArgs": "--debug --uidebug",
+      "environmentVariables": {
+        "SHOWWRITE_RENDER_BACKEND": "angle"
+      }
     }
   }
 }

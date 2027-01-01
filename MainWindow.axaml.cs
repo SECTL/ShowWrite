@@ -4,6 +4,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Controls.PanAndZoom;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
+using Avalonia.Layout;
 using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -190,35 +191,6 @@ namespace ShowWrite
 
         private bool _wasMinimized = false;
 
-        // 最小化时的 WGL/Flash 处理
-        private bool _minimizePrepared;
-        private bool _rendererStoppedForMinimize;
-        private DispatcherTimer? _minimizeUncloakTimer;
-        private Win32Properties.CustomWndProcHookCallback? _minimizeWndProcHook;
-
-        // TopLevel.Renderer 在 12.1 中是 internal，且其 IRenderer 接口在引用程序集中也不可直接引用，
-        // 只能拿到对象后反射调用 Start/Stop，用于最小化瞬间暂停窗口出帧。
-        private static readonly System.Reflection.PropertyInfo? s_rendererProperty =
-            typeof(TopLevel).GetProperty("Renderer",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-
-        private void SetRendererRunning(bool running)
-        {
-            try
-            {
-                var renderer = s_rendererProperty?.GetValue(this);
-                if (renderer == null) return;
-
-                var method = renderer.GetType().GetMethod(
-                    running ? "Start" : "Stop",
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-                method?.Invoke(renderer, null);
-            }
-            catch
-            {
-            }
-        }
-
         private WhiteboardManager? _whiteboardManager;
 
         public ObservableCollection<WhiteboardPageThumbnail> WhiteboardPageThumbnails => _whiteboardManager?.WhiteboardPageThumbnails ?? new ObservableCollection<WhiteboardPageThumbnail>();
@@ -226,6 +198,19 @@ namespace ShowWrite
         // 橡皮光标相关
         private Canvas? _cursorCanvas;
         private Border? _eraserCursor;
+
+        // 摄像头切换子菜单（更多菜单的下一级）
+        private Border? _cameraFloatPanel;
+        private TextBlock? _cameraFloatTitle;
+        private TextBlock? _cameraFloatEmptyText;
+        private StackPanel? _cameraFloatList;
+        private Button? _cameraFloatRefreshBtn;
+        private Button? _cameraFloatDefaultBtn;
+        private List<int> _cameraFloatCameras = new();
+        private Dictionary<int, string> _cameraFloatNames = new();
+        private bool _cameraFloatScanning;
+        private int _cameraFloatPendingDevice = -1;
+        private DispatcherTimer? _cameraFloatTitleTimer;
 
         public MainWindow()
             : this(new CameraService())
@@ -235,12 +220,17 @@ namespace ShowWrite
         public MainWindow(CameraService cameraService)
         {
             InitializeComponent();
-            WindowTransitions.Disable(this);
 
-            // 拦截系统菜单/任务栏/Win+Down 等最小化路径，在窗口真正最小化前先 cloaking，
-            // 避免 WGL 表面在最小化瞬间显示黑帧。
-            _minimizeWndProcHook = MainWindowWndProcHook;
-            Win32Properties.AddWndProcHookCallback(this, _minimizeWndProcHook);
+            // 关闭主窗口的 Windows 触控/笔系统反馈（触点圈、点按、长按、双指右击视觉提示）。
+            TouchFeedback.Disable(this);
+
+            // 窗口内所有位图缩放（视频、照片缩略图、图片覆盖层、笔迹层）都走 GPU 双线性；
+            // 在 Intel HD 4600 这类老核显上，双三次采样的填充成本明显更高。
+            RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.LowQuality);
+
+            // 不需要右键菜单/触控右键窗口：主窗口内任何右键都直接吞掉。
+            AddHandler(PointerPressedEvent, SuppressRightButtonPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+            AddHandler(InputElement.ContextRequestedEvent, SuppressContextRequested, RoutingStrategies.Tunnel, handledEventsToo: true);
 
             // 摄像头画面是 1280×720 放大到 2K/4K 全屏显示。默认的高质量插值（双三次）
             // 在弱 GPU 上每帧要吃掉数毫秒填充时间，而视频放大用双线性肉眼几乎无差别。
@@ -271,6 +261,24 @@ namespace ShowWrite
             _keystonePointBL = this.FindControl<Border>("KeystonePointBL");
             _toolSliderBackground = this.FindControl<Border>("ToolSliderBackground");
             _aspectRatioDropDown = this.FindControl<ComboBox>("AspectRatioDropDown");
+
+            _cameraFloatPanel = this.FindControl<Border>("CameraSubmenuPanel");
+            _cameraFloatTitle = this.FindControl<TextBlock>("CameraFloatTitle");
+            _cameraFloatEmptyText = this.FindControl<TextBlock>("CameraFloatEmptyText");
+            _cameraFloatList = this.FindControl<StackPanel>("CameraFloatList");
+            _cameraFloatRefreshBtn = this.FindControl<Button>("CameraFloatRefreshBtn");
+            _cameraFloatDefaultBtn = this.FindControl<Button>("CameraFloatDefaultBtn");
+
+            _cameraFloatTitleTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1600) };
+            _cameraFloatTitleTimer.Tick += (_, _) =>
+            {
+                _cameraFloatTitleTimer?.Stop();
+                if (_cameraFloatTitle != null)
+                    _cameraFloatTitle.Text = CameraFloatDefaultTitle;
+            };
+
+            // 更多菜单关闭时，摄像头子菜单一并收起，下次打开从一级菜单开始。
+            MoreMenuPopup.Closed += (_, _) => HideCameraSubmenu();
 
             if (_aspectRatioDropDown != null)
             {
@@ -352,11 +360,6 @@ namespace ShowWrite
                         _wasMinimized = false;
                         WindowState = WindowState.FullScreen;
                     }
-
-                    if (WindowState != WindowState.Minimized && _rendererStoppedForMinimize)
-                    {
-                        ResumeAfterMinimize();
-                    }
                 }
             };
 
@@ -392,7 +395,6 @@ namespace ShowWrite
             // WGL 窗口在重新露出时如果长时间没有新帧，前端缓冲可能短暂显示黑帧。
             Activated += (_, _) =>
             {
-                ResumeAfterMinimize();
                 InvalidateVisual();
                 TopLevel.GetTopLevel(this)?.RequestAnimationFrame(_ => { });
             };
@@ -411,6 +413,20 @@ namespace ShowWrite
             CreateEraserCursorOverlay();
             // 订阅橡皮光标事件
             InkCanvasOverlay.EraserCursorUpdate += UpdateEraserCursor;
+        }
+
+        private void SuppressRightButtonPressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
+            {
+                e.Handled = true;
+            }
+        }
+
+        private void SuppressContextRequested(object? sender, ContextRequestedEventArgs e)
+        {
+            // 右键、长按、双指右击触发的上下文请求都不需要。
+            e.Handled = true;
         }
 
         private void OnZoomChanged(object? sender, ZoomChangedEventArgs e)
@@ -1587,6 +1603,9 @@ namespace ShowWrite
 
         private void Window_Opened(object? sender, EventArgs e)
         {
+            // 窗口句柄/样式变化后重新关闭一次触控系统反馈，保证设置仍然生效。
+            TouchFeedback.Disable(this);
+
             this.WindowState = WindowState.FullScreen;
 
             InitializeLoadingElements();
@@ -1609,6 +1628,22 @@ namespace ShowWrite
                 // 启动图阶段就失败的连接不会再有 ErrorOccurred 事件（此时主窗口还没订阅），
                 // 这里补一次错误处理，确保加载动画/大图标不会残留在主窗口中央。
                 OnCameraError(lastError);
+            }
+            else
+            {
+                // 启动图超时后主窗口已经显示，但摄像头仍在扫描/连接：立即停止加载动画并收起
+                // 7 个大型 SVG 占位图标，避免它们作为全屏覆盖层长时间参与每一帧渲染。
+                StopLoadingAnimation();
+                var loadingContainer = this.FindControl<StackPanel>("LoadingContainer");
+                if (loadingContainer != null)
+                {
+                    loadingContainer.IsVisible = false;
+                }
+                var loadingPanel = this.FindControl<StackPanel>("LoadingElementsPanel");
+                if (loadingPanel != null)
+                {
+                    loadingPanel.IsVisible = false;
+                }
             }
 
             InitializeGlobalHotKey();
@@ -1719,6 +1754,11 @@ namespace ShowWrite
             // 摄像头连接失败后必须停掉加载动画并收起 7 个大型 SVG 图标，
             // 否则它们会作为全屏覆盖层常驻，既挡画面又持续消耗合成/光栅化开销。
             StopLoadingAnimation();
+            var loadingContainer = this.FindControl<StackPanel>("LoadingContainer");
+            if (loadingContainer != null)
+            {
+                loadingContainer.IsVisible = true;
+            }
             var loadingPanel = this.FindControl<StackPanel>("LoadingElementsPanel");
             if (loadingPanel != null)
             {
@@ -1728,6 +1768,13 @@ namespace ShowWrite
             StatusText.Inlines?.Clear();
             StatusText.Inlines?.Add(new Run(message));
             StatusText.IsVisible = true;
+
+            if (_cameraFloatPanel?.IsVisible == true)
+            {
+                _cameraFloatPendingDevice = -1;
+                SetCameraFloatTitle("摄像头连接失败", true);
+                RenderCameraFloatCards(Config.Load());
+            }
         }
 
         private void OnUsingCachedCameras()
@@ -1799,6 +1846,13 @@ namespace ShowWrite
 
             // 更新光标覆盖层布局
             UpdateCursorCanvasLayout();
+
+            if (_cameraFloatPanel?.IsVisible == true)
+            {
+                _cameraFloatPendingDevice = -1;
+                SetCameraFloatTitle(CameraFloatDefaultTitle, false);
+                RenderCameraFloatCards(Config.Load());
+            }
         }
 
         private void PresentCameraFrame(bool centerOnSizeChange)
@@ -1967,86 +2021,6 @@ namespace ShowWrite
         [DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
-        [DllImport("user32.dll")]
-        private static extern bool IsIconic(IntPtr hWnd);
-
-        private IntPtr MainWindowWndProcHook(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-        {
-            const uint WM_SYSCOMMAND = 0x0112;
-            const uint WM_SIZE = 0x0005;
-            const long SC_MINIMIZE = 0xF020;
-            const long SC_RESTORE = 0xF120;
-            const long SIZE_MINIMIZED = 1;
-
-            if (msg == WM_SYSCOMMAND)
-            {
-                var command = wParam.ToInt64() & 0xFFF0;
-                if (command == SC_MINIMIZE)
-                {
-                    // 系统菜单/任务栏/Win+Down 最小化：先隐藏并停止出帧，再走系统最小化。
-                    PrepareForMinimize();
-                }
-                else if (command == SC_RESTORE)
-                {
-                    ResumeAfterMinimize();
-                }
-            }
-            else if (msg == WM_SIZE && (lParam.ToInt64() & 0xFFFF) != SIZE_MINIMIZED)
-            {
-                // 某些恢复路径（任务栏/其他程序调用 ShowWindow）不一定触发 Activated，
-                // 这里按窗口尺寸变化兜底恢复渲染。
-                ResumeAfterMinimize();
-            }
-
-            return IntPtr.Zero;
-        }
-
-        /// <summary>
-        /// WGL 窗口最小化时 DWM 可能先显示一帧黑色 OpenGL 表面。这里先 cloaking 窗口并暂停渲染器，
-        /// 等系统最小化完成后再取消 cloaking，避免可见的黑帧。
-        /// </summary>
-        private void PrepareForMinimize()
-        {
-            if (_minimizePrepared) return;
-            _minimizePrepared = true;
-
-            WindowTransitions.SetCloaked(this, true);
-
-            if (!_rendererStoppedForMinimize)
-            {
-                SetRendererRunning(false);
-                _rendererStoppedForMinimize = true;
-            }
-
-            _minimizeUncloakTimer?.Stop();
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
-            _minimizeUncloakTimer = timer;
-            timer.Tick += (_, _) =>
-            {
-                timer.Stop();
-                // 此时窗口已经最小化，取消 cloaking 不会让窗口重新露出来。
-                WindowTransitions.SetCloaked(this, false);
-                if (ReferenceEquals(_minimizeUncloakTimer, timer))
-                    _minimizeUncloakTimer = null;
-            };
-            timer.Start();
-        }
-
-        private void ResumeAfterMinimize()
-        {
-            _minimizeUncloakTimer?.Stop();
-            _minimizeUncloakTimer = null;
-            WindowTransitions.SetCloaked(this, false);
-
-            if (_rendererStoppedForMinimize)
-            {
-                _rendererStoppedForMinimize = false;
-                SetRendererRunning(true);
-            }
-
-            _minimizePrepared = false;
-        }
-
         private void Minimize_Click(object? sender, RoutedEventArgs e)
         {
             var handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
@@ -2055,12 +2029,7 @@ namespace ShowWrite
                 // 直接用 Win32 最小化。Avalonia 的 WindowState = Minimized 对 FullScreen 窗口
                 // 会先把窗口还原成普通窗口（SetFullScreen(false)），再最小化，视觉上就是
                 // “黑屏 → 显示软件 → 再最小化”。直接 SW_MINIMIZE 不改变全屏样式和位置。
-                PrepareForMinimize();
                 ShowWindow(handle, SwMinimize);
-                if (!IsIconic(handle))
-                {
-                    ResumeAfterMinimize();
-                }
                 return;
             }
 
@@ -2679,11 +2648,10 @@ namespace ShowWrite
                 _ = Task.Run(() =>
                 {
                     try { OcrService.Instance.ReleaseEngine(); } catch { }
-                    // 强制回收：ORT 非托管内存释放后，托管包装对象需要 GC 才能清理；
-                    // 同时触发析构链路把 SkiaSharp/OpenCV 等关联非托管资源一并回收。
-                    GC.Collect();
-                    GC.WaitForPendingFinalizers();
-                    GC.Collect();
+                    // 只请求一次非阻塞回收，不再 WaitForPendingFinalizers 并连续两次完整 GC：
+                    // ONNX 会话的本地内存由 Dispose 立即释放，阻塞式 GC 会在每次 OCR 队列结束时
+                    // 暂停所有线程，造成界面明显卡顿。
+                    GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: false);
                 });
             }
         }
@@ -2694,11 +2662,15 @@ namespace ShowWrite
             if (OcrStatusText != null && !string.IsNullOrEmpty(status)) OcrStatusText.Text = status;
             if (OcrProgressBar != null)
             {
-                OcrProgressBar.IsIndeterminate = visible && percent == 0;
+                // 不使用不确定进度条动画：OCR/下载期间它会驱动 UI 每帧重绘，
+                // 与 ONNX 推理抢 CPU/GPU，正是“OCR 运行时整体卡顿”的一部分。
+                OcrProgressBar.IsIndeterminate = false;
                 OcrProgressBar.Value = Math.Clamp(percent, 0, 100);
             }
         }
 
+
+        private const string CameraFloatDefaultTitle = "单击以切换摄像头";
 
         private void ConnectDeviceBtn_Click(object? sender, RoutedEventArgs e)
         {
@@ -2707,24 +2679,305 @@ namespace ShowWrite
                 ExitPhotoAnnotationMode();
             }
 
-            var dialog = new CameraSelectWindow(_cameraService);
-            dialog.CameraSelected += (cameraIndex) =>
-            {
-                var loadingContainer = this.FindControl<StackPanel>("LoadingContainer");
-                if (loadingContainer != null)
-                {
-                    loadingContainer.IsVisible = true;
-                }
-                var loadingPanel = this.FindControl<StackPanel>("LoadingElementsPanel");
-                if (loadingPanel != null)
-                {
-                    loadingPanel.IsVisible = true;
-                }
-                StartLoadingAnimation();
+            // “连接设备”也走同一个更多菜单子菜单，避免再出现独立的二级/居中悬浮窗。
+            MoreMenuPopup.IsOpen = true;
+            ShowCameraSubmenu();
+        }
 
-                _cameraService?.StartCapture(cameraIndex);
-            };
-            dialog.ShowDialog(this);
+        private void ShowCameraSubmenu()
+        {
+            if (_cameraFloatPanel == null) return;
+
+            if (_isPhotoAnnotationMode)
+            {
+                ExitPhotoAnnotationMode();
+            }
+
+            _cameraFloatPendingDevice = -1;
+            _cameraFloatTitleTimer?.Stop();
+
+            if (!_cameraFloatScanning)
+            {
+                var config = Config.Load();
+                _cameraFloatCameras = new List<int>(config.AvailableCameraIndices);
+                _cameraFloatNames = new Dictionary<int, string>(config.AvailableCameraNames);
+                RenderCameraFloatCards(config);
+                SetCameraFloatTitle(CameraFloatDefaultTitle, false);
+            }
+            else
+            {
+                RenderCameraFloatCards(Config.Load());
+                SetCameraFloatTitle("正在扫描摄像头...", false);
+            }
+
+            _cameraFloatPanel.IsVisible = true;
+        }
+
+        private void HideCameraSubmenu()
+        {
+            if (_cameraFloatPanel != null)
+                _cameraFloatPanel.IsVisible = false;
+
+            _cameraFloatTitleTimer?.Stop();
+            _cameraFloatPendingDevice = -1;
+        }
+
+        private void CameraFloatClose_Click(object? sender, RoutedEventArgs e)
+        {
+            HideCameraSubmenu();
+        }
+
+        private async void CameraFloatRefresh_Click(object? sender, RoutedEventArgs e)
+        {
+            if (_cameraFloatScanning) return;
+
+            _cameraFloatScanning = true;
+            _cameraFloatPendingDevice = -1;
+            _cameraFloatCameras = new List<int>();
+            _cameraFloatNames = new Dictionary<int, string>();
+            SetCameraFloatTitle("正在扫描摄像头...", false);
+            RenderCameraFloatCards(Config.Load());
+
+            try
+            {
+                var result = await Task.Run(() =>
+                {
+                    try
+                    {
+                        var names = _cameraService?.GetCameraDeviceNames() ?? new Dictionary<int, string>();
+                        var cameras = new List<int>();
+
+                        if (names.Count > 0)
+                        {
+                            for (int i = 0; i < 10; i++)
+                            {
+                                try
+                                {
+                                    using var test = CameraService.TryOpenCamera(i);
+                                    if (test != null)
+                                        cameras.Add(i);
+                                }
+                                catch { }
+                            }
+                        }
+
+                        return (cameras, names);
+                    }
+                    catch
+                    {
+                        return (new List<int>(), new Dictionary<int, string>());
+                    }
+                });
+
+                _cameraFloatCameras = result.Item1;
+                _cameraFloatNames = result.Item2;
+
+                var config = Config.Load();
+                config.AvailableCameraIndices = _cameraFloatCameras;
+                config.AvailableCameraNames = _cameraFloatNames;
+                config.LastScanTime = DateTime.Now;
+                if (config.CurrentCameraIndex < 0 || config.CurrentCameraIndex >= _cameraFloatCameras.Count)
+                    config.CurrentCameraIndex = 0;
+                config.Save();
+
+                _cameraFloatScanning = false;
+                SetCameraFloatTitle(CameraFloatDefaultTitle, false);
+                RenderCameraFloatCards(config);
+            }
+            finally
+            {
+                _cameraFloatScanning = false;
+                if (_cameraFloatRefreshBtn != null) _cameraFloatRefreshBtn.IsEnabled = true;
+            }
+        }
+
+        private void CameraFloatDefault_Click(object? sender, RoutedEventArgs e)
+        {
+            var ok = _cameraService?.SetCurrentCameraAsDefault() ?? false;
+            if (ok)
+            {
+                SetCameraFloatTitle("已设为默认展台", true);
+            }
+            else
+            {
+                SetCameraFloatTitle("请先选择并连接摄像头", true);
+            }
+
+            RenderCameraFloatCards(Config.Load());
+        }
+
+        private void OnCameraFloatItemClick(int cameraIndex)
+        {
+            if (_cameraFloatScanning || _cameraService == null) return;
+
+            if (cameraIndex == _cameraService.CurrentCameraDeviceIndex)
+            {
+                SetCameraFloatTitle("当前正在使用此摄像头", true);
+                return;
+            }
+
+            _cameraFloatPendingDevice = cameraIndex;
+            SetCameraFloatTitle("正在切换摄像头...", false);
+            RenderCameraFloatCards(Config.Load());
+
+            // 点击卡片只临时切换当前摄像头；“设为默认”才写入默认配置。
+            if (!_cameraService.SwitchToCamera(cameraIndex, saveAsDefault: false))
+            {
+                _cameraFloatPendingDevice = -1;
+                SetCameraFloatTitle("切换失败，请点击刷新重试", true);
+            }
+
+            RenderCameraFloatCards(Config.Load());
+        }
+
+        private void SetCameraFloatTitle(string text, bool restoreDefault)
+        {
+            if (_cameraFloatTitle == null) return;
+
+            _cameraFloatTitleTimer?.Stop();
+            _cameraFloatTitle.Text = text;
+
+            if (restoreDefault)
+            {
+                _cameraFloatTitleTimer?.Start();
+            }
+        }
+
+        private void RenderCameraFloatCards(Config config)
+        {
+            if (_cameraFloatList == null) return;
+
+            _cameraFloatList.Children.Clear();
+
+            var textPrimary = this.FindResource("ThemeTextPrimary") as IBrush ?? Brushes.White;
+            var textSecondary = this.FindResource("ThemeTextSecondary") as IBrush ?? Brushes.LightGray;
+            var primary = this.FindResource("ThemePrimary") as IBrush ?? Brushes.DodgerBlue;
+
+            int currentDevice = _cameraService?.CurrentCameraDeviceIndex ?? -1;
+            int defaultDevice = -1;
+            if (config.CurrentCameraIndex >= 0 &&
+                config.CurrentCameraIndex < config.AvailableCameraIndices.Count)
+            {
+                defaultDevice = config.AvailableCameraIndices[config.CurrentCameraIndex];
+            }
+
+            bool isEmpty = _cameraFloatCameras.Count == 0;
+            if (_cameraFloatEmptyText != null)
+            {
+                _cameraFloatEmptyText.Text = _cameraFloatScanning
+                    ? "正在扫描摄像头..."
+                    : "未检测到摄像头\n请点击下方“刷新”重新扫描";
+                _cameraFloatEmptyText.IsVisible = isEmpty;
+            }
+
+            if (_cameraFloatRefreshBtn != null)
+                _cameraFloatRefreshBtn.IsEnabled = !_cameraFloatScanning;
+
+            if (_cameraFloatDefaultBtn != null)
+                _cameraFloatDefaultBtn.IsEnabled = !_cameraFloatScanning &&
+                    currentDevice >= 0 &&
+                    _cameraFloatCameras.Contains(currentDevice);
+
+            if (isEmpty) return;
+
+            foreach (int cameraIndex in _cameraFloatCameras)
+            {
+                string displayName = _cameraFloatNames.TryGetValue(cameraIndex, out var n) &&
+                                     !string.IsNullOrWhiteSpace(n)
+                    ? n
+                    : $"摄像头 {cameraIndex}";
+
+                bool isCurrent = cameraIndex == currentDevice;
+                bool isDefault = cameraIndex == defaultDevice;
+                bool isPending = cameraIndex == _cameraFloatPendingDevice;
+
+                string status = isPending ? "正在切换..."
+                    : isCurrent && isDefault ? "当前使用 | 默认展台"
+                    : isCurrent ? "当前使用"
+                    : isDefault ? "默认展台"
+                    : "点击切换";
+
+                var item = new Button
+                {
+                    Tag = cameraIndex,
+                };
+                item.Classes.Add("camera-float-item");
+                if (isCurrent)
+                {
+                    item.BorderBrush = primary;
+                }
+
+                var icon = new SvgIcon
+                {
+                    Width = 44,
+                    Height = 44,
+                    IconName = "camera",
+                    IconBrush = isCurrent ? primary : textPrimary,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 12, 0),
+                };
+
+                var brand = new StackPanel
+                {
+                    Orientation = Avalonia.Layout.Orientation.Horizontal,
+                    Spacing = 6,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = "seewo 希沃",
+                            FontSize = 10.5,
+                            FontWeight = FontWeight.SemiBold,
+                            Foreground = primary,
+                        },
+                        new TextBlock
+                        {
+                            Text = "官方展台",
+                            FontSize = 10.5,
+                            FontWeight = FontWeight.Medium,
+                            Foreground = primary,
+                        },
+                    },
+                };
+
+                var title = new TextBlock
+                {
+                    Text = displayName,
+                    FontSize = 16,
+                    FontWeight = FontWeight.Medium,
+                    Foreground = textPrimary,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+
+                var subtitle = new TextBlock
+                {
+                    Text = status,
+                    FontSize = 10.5,
+                    Foreground = textSecondary,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                };
+
+                var textStack = new StackPanel
+                {
+                    Spacing = 2,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 8, 0),
+                    Children = { brand, title, subtitle },
+                };
+
+                var content = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                };
+                Grid.SetColumn(textStack, 1);
+                content.Children.Add(icon);
+                content.Children.Add(textStack);
+
+                item.Content = content;
+                item.Click += (_, _) => OnCameraFloatItemClick(cameraIndex);
+                _cameraFloatList.Children.Add(item);
+            }
         }
 
         private void SavePhotoBtn_Click(object? sender, RoutedEventArgs e)
@@ -3693,31 +3946,16 @@ namespace ShowWrite
 
         private void SwitchCamera_Click(object? sender, RoutedEventArgs e)
         {
-            MoreMenuPopup.IsOpen = false;
+            if (_cameraFloatPanel == null) return;
 
-            if (_isPhotoAnnotationMode)
+            if (_cameraFloatPanel.IsVisible)
             {
-                ExitPhotoAnnotationMode();
+                HideCameraSubmenu();
             }
-
-            var win = new CameraSelectWindow(_cameraService);
-            win.CameraSelected += idx =>
+            else
             {
-                var loadingContainer = this.FindControl<StackPanel>("LoadingContainer");
-                if (loadingContainer != null)
-                {
-                    loadingContainer.IsVisible = true;
-                }
-                var loadingPanel = this.FindControl<StackPanel>("LoadingElementsPanel");
-                if (loadingPanel != null)
-                {
-                    loadingPanel.IsVisible = true;
-                }
-                StartLoadingAnimation();
-
-                _cameraService?.SwitchToCamera(idx);
-            };
-            win.ShowDialog(this);
+                ShowCameraSubmenu();
+            }
         }
 
         private async void OpenSettings_Click(object? sender, RoutedEventArgs e)
@@ -3833,6 +4071,23 @@ namespace ShowWrite
         }
         private void MainWindow_KeyDown(object? sender, KeyEventArgs e)
         {
+            if (e.Key == Key.Escape)
+            {
+                if (_cameraFloatPanel?.IsVisible == true)
+                {
+                    HideCameraSubmenu();
+                    e.Handled = true;
+                    return;
+                }
+
+                if (MoreMenuPopup.IsOpen)
+                {
+                    MoreMenuPopup.IsOpen = false;
+                    e.Handled = true;
+                    return;
+                }
+            }
+
             if (e.Key == Key.F12)
             {
                 UiDebugOverlay.Toggle(this);
