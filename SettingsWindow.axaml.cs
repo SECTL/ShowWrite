@@ -5,8 +5,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
-using FluentAvalonia.UI.Controls;
-using FluentAvalonia.UI.Windowing;
+using Avalonia.VisualTree;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -16,7 +15,7 @@ using System.Threading;
 
 namespace ShowWrite
 {
-    public partial class SettingsWindow : FAAppWindow
+    public partial class SettingsWindow : Window
     {
         private StackPanel? _generalPage;
         private StackPanel? _appearancePage;
@@ -53,7 +52,8 @@ namespace ShowWrite
         private Border? _settingsContentHost;
         private ScrollViewer? _pagesScrollViewer;
         private StickyScrollViewer? _aboutScrollViewer;
-        private FANavigationView? _navigationView;
+        private SplitView? _settingsSplitView;
+        private ListBox? _navListBox;
         private Button? _backButton;
         private readonly Stack<string> _navigationHistory = new();
         private string? _currentPageTag;
@@ -94,10 +94,6 @@ namespace ShowWrite
         {
             InitializeComponent();
 
-            // 使用 FluentAvalonia 的自定义标题栏，结构与 SecRandom 的顶部栏一致。
-            TitleBar.Height = 48;
-            TitleBar.ExtendsContentIntoTitleBar = true;
-
             RequestedThemeVariant = ThemeManager.CurrentTheme == ThemeType.Dark
                 ? ThemeVariant.Dark
                 : ThemeVariant.Light;
@@ -137,7 +133,8 @@ namespace ShowWrite
             _settingsContentHost = this.FindControl<Border>("SettingsContentHost");
             _pagesScrollViewer = this.FindControl<ScrollViewer>("PagesScrollViewer");
             _aboutScrollViewer = this.FindControl<StickyScrollViewer>("AboutScrollViewer");
-            _navigationView = this.FindControl<FANavigationView>("NavigationView");
+            _settingsSplitView = this.FindControl<SplitView>("SettingsSplitView");
+            _navListBox = this.FindControl<ListBox>("NavListBox");
             _backButton = this.FindControl<Button>("BackButton");
             _imageAssocStatus = this.FindControl<TextBlock>("ImageAssocStatus");
             _pdfAssocStatus = this.FindControl<TextBlock>("PdfAssocStatus");
@@ -182,6 +179,29 @@ namespace ShowWrite
             _cameraService = cameraService;
         }
 
+        private void TitleBar_PointerPressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+
+            if (e.Source is Visual visual &&
+                (visual is Button || visual is AutoCompleteBox ||
+                 visual.FindAncestorOfType<Button>() != null ||
+                 visual.FindAncestorOfType<AutoCompleteBox>() != null))
+            {
+                return;
+            }
+
+            BeginMoveDrag(e);
+        }
+
+        private void ToggleNavPane_Click(object? sender, RoutedEventArgs e)
+        {
+            if (_settingsSplitView != null)
+            {
+                _settingsSplitView.IsPaneOpen = !_settingsSplitView.IsPaneOpen;
+            }
+        }
+
         private void BackButton_Click(object? sender, RoutedEventArgs e)
         {
             if (_navigationHistory.Count == 0) return;
@@ -190,19 +210,19 @@ namespace ShowWrite
             _currentPageTag = tag;
 
             var item = FindNavigationItem(tag);
-            if (item != null && _navigationView != null)
+            if (item != null && _navListBox != null)
             {
-                _navigationView.SelectedItem = item;
+                _navListBox.SelectedItem = item;
             }
 
             ApplyPage(tag);
             UpdateBackButtonVisibility();
         }
 
-        private void NavigationView_SelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e)
+        private void NavListBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
         {
             if (_isLoadingSettings) return;
-            if (_navigationView?.SelectedItem is not FANavigationViewItem selectedItem) return;
+            if (_navListBox?.SelectedItem is not ListBoxItem selectedItem) return;
 
             var tag = selectedItem.Tag?.ToString();
             if (string.IsNullOrEmpty(tag)) return;
@@ -303,20 +323,14 @@ namespace ShowWrite
             _settingsSearchBox.ItemsSource = labels;
         }
 
-        private FANavigationViewItem? FindNavigationItem(string tag)
+        private ListBoxItem? FindNavigationItem(string tag)
         {
-            if (_navigationView == null) return null;
+            if (_navListBox == null) return null;
 
-            foreach (var item in _navigationView.MenuItems)
+            foreach (var item in _navListBox.Items)
             {
-                if (item is FANavigationViewItem navItem && navItem.Tag?.ToString() == tag)
-                    return navItem;
-            }
-
-            foreach (var item in _navigationView.FooterMenuItems)
-            {
-                if (item is FANavigationViewItem navItem && navItem.Tag?.ToString() == tag)
-                    return navItem;
+                if (item is ListBoxItem listBoxItem && listBoxItem.Tag?.ToString() == tag)
+                    return listBoxItem;
             }
 
             return null;
@@ -332,9 +346,9 @@ namespace ShowWrite
             _currentPageTag = tag;
 
             var item = FindNavigationItem(tag);
-            if (item != null && _navigationView != null)
+            if (item != null && _navListBox != null)
             {
-                _navigationView.SelectedItem = item;
+                _navListBox.SelectedItem = item;
             }
 
             ApplyPage(tag);
@@ -937,12 +951,7 @@ namespace ShowWrite
         /// <summary>打开关于页中的外部链接。</summary>
         private void OpenLink_Click(object? sender, RoutedEventArgs e)
         {
-            var url = sender switch
-            {
-                Button button => button.CommandParameter as string,
-                FASettingsExpanderItem item => item.CommandParameter as string,
-                _ => null,
-            };
+            var url = sender is Button button ? button.Tag as string : null;
 
             if (string.IsNullOrWhiteSpace(url)) return;
 
